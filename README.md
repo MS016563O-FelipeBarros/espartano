@@ -9,7 +9,7 @@ Acessório de **login no Emissor Nacional de NFS-e** ([nfse.gov.br](https://www.
 >
 > **Antes de emitir, consulte sempre o seu contador ou o responsável técnico da sua empresa.** Assim você evita emitir a nota de forma errada. Quem emite responde pelas informações enviadas ao fisco.
 
-### ⬇️ [Baixar o Espartano.zip](https://github.com/MS016563O-FelipeBarros/espartano/releases/latest/download/Espartano.zip)
+### ⬇️ [Baixar o Espartano.zip](https://github.com/MS016563O-FelipeBarros/espartano/raw/main/baixar/Espartano.zip)
 
 **Veio do vídeo? Comece aqui.** Baixe o arquivo acima e siga os 3 passos abaixo.
 
@@ -53,6 +53,7 @@ Uma nota por vez. Nada de lote.
 
 | Pasta ou arquivo | Para quê |
 |---|---|
+| [baixar/Espartano.zip](baixar/Espartano.zip) | O pacote pronto para baixar e instalar |
 | [CLAUDE - LEIA-ME PRIMEIRO.md](<CLAUDE - LEIA-ME PRIMEIRO.md>) | Entregue ao Claude para ele instalar |
 | [COMO INSTALAR - passo a passo.txt](<COMO INSTALAR - passo a passo.txt>) | Instalação sem o Claude |
 | [1 - LEIA-ME](<1 - LEIA-ME/LEIA-ME.md>) | Comece aqui: guia, novidades e segurança |
