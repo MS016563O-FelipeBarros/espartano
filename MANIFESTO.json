@@ -1,0 +1,30 @@
+{
+ "versao": "1.7.3",
+ "gerado": "20/12/2026",
+ "arquivos": {
+  "espartano.py": "7b28253ff646cfab11dff79087b00cdcee73f117a103000d9110c164275465de",
+  "espartano.html": "7108a4ae2b1923d598e695414f6d64caaa3e20686f740e0885118ef3b7571888",
+  "INSTALAR.bat": "5b70a34f717560fceea65cda0fb98856d147cf6a1b532355009fc5bcc91cd929",
+  "README.md": "5a6fd67cb5e58275f50628b26248fcea69b2b3fa20f8c8161f25873cac593d19",
+  ".gitignore": "cecc2b34d3f9566d4a03b1be5a4b4c17f56812dcc55a87d049b4e878a7a295c2",
+  ".gitattributes": "714683a0f73ccca3bf67979a71203171fc5054699759992f6ad36a6701f294d4",
+  "CLAUDE - LEIA-ME PRIMEIRO.md": "acbbff6041a5172ddb0e5e59d8fc397b45ea50578ea6f4cff183e62b79248b2f",
+  "COMO INSTALAR - passo a passo.txt": "e2e6899ff0b6a85441d6924fa8c36c6ccf12bec87e1bdb597c2fca73d8ad4093",
+  "1 - LEIA-ME/LEIA-ME.md": "72bb5a2c789499ed538d42b2cc4ac793e54f0877c576e53c4a733339b3f91b24",
+  "1 - LEIA-ME/NOVIDADES.md": "7d08cfb4ff96987640ff1d8c18c23adbe5b4c1686336a3de1ce75e544853296c",
+  "1 - LEIA-ME/SEGURANCA.md": "6fddbcf41b8e6ac5aa949f40eae9723cb9b6c8adfeae911b3da874abce6aac20",
+  "2 - Instruções para emissão de nota/Treinamento do Claude.md": "d88fe2aa08f659650362a89469bf5c7ca2f45011cc762141b248b7185eb57cce",
+  "2 - Instruções para emissão de nota/Treinamento do Muse.md": "c7378bc41dc65ea36aefa4bc538f92a29ab103aba84cd033703097aab67ab216",
+  "2 - Instruções para emissão de nota/Prompts de início de nota.md": "e621b551c671a12c68cd9f369a6b0ed01089d1ffaf5edf8e83be4725255bfafd",
+  "2 - Instruções para emissão de nota/Teste do Muse.md": "c0306e209a7e3781820eacfc257f4166463077cd4d479c802bc180fb51a414f6",
+  "3 - Parametrização/CLAUDE-INSTALAR.md": "f1affea4631bca1f6b3f45738ac1923945383dcb278ce67ba7049e1e76f0cc91",
+  "3 - Parametrização/PARAMETRIZACAO.md": "927d6eb39822cd0bea6d08e90291ad2c0f1374b90fc472161e9f00dd0e395da3",
+  "3 - Parametrização/Planilha modelo da fila.csv": "98a302cd8cf40871f4b720e109ae97eb9743e6652a04f7b41a65a573b8469b22",
+  "3 - Parametrização/CLAUDE-ATUALIZAR.md": "7d4c2ee1644d488843e2fbf23f4149dff21f2f39c3f7480977a522255bc08dd0",
+  "2 - Instruções para emissão de nota/Como o Claude atualiza o Espartano.md": "6f36405a60c056fb647f665cd0cc6872e9cdb547151bf91ba8eb0d91e9c08b6c",
+  "4 - Skills/Claude/espartano/SKILL.md": "79e46cf5e6a261b64b90446a59524ed60d35997497b31980cfffd774c5f7a461",
+  "4 - Skills/Claude/emissao-nfse-whatsapp/SKILL.md": "9a1dd2e0c61ebb8d7eea0a3814004bb48624e9467a6a31387cf86dcff0d52777",
+  "4 - Skills/Muse/MUSE.md": "0ab016c268f0518d2483463c96bb6819c7c5c7bf5849537cb6e6fc696e14e440",
+  "4 - Skills/Claude/espartano-evolucao/SKILL.md": "ec3888a8d422bae3d739cf0601c7759f7ac47e0cbb8c521acefe7bf5bf9be18d"
+ }
+}

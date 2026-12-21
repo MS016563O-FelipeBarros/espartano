@@ -1,0 +1,9 @@
+# Nada pessoal vai para o GitHub: cadastros, prompts gerados, perfis dos navegadores e pacotes ficam só no computador.
+dados/
+MD/
+perfil_*/
+Instalador/
+Espartano.zip
+*.lnk
+__pycache__/
+Evoluções para enviar/

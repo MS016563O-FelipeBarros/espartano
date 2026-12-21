@@ -1,0 +1,80 @@
+ESPARTANO - COMO INSTALAR (PASSO A PASSO)
+==========================================
+
+O Espartano faz o login no Emissor Nacional da NFS-e (www.nfse.gov.br) pela empresa
+escolhida e emite as notas uma de cada vez. Ele roda só no seu computador.
+Este pacote vem "virgem": sem nenhum cadastro, nota ou senha. Tudo começa do zero no seu PC.
+
+
+JEITO 1 - DEIXAR O CLAUDE INSTALAR (mais fácil)
+-----------------------------------------------
+1. Abra o Claude Code no seu computador.
+2. Arraste para o Claude o arquivo "CLAUDE - LEIA-ME PRIMEIRO.md" (fica nesta pasta)
+   e escreva:  "Claude, leia este arquivo e instale o Espartano."
+3. O Claude vai perguntar onde está o pacote. Mande um print da pasta ou diga o caminho
+   (por exemplo: "está na Área de Trabalho" ou "está em Downloads").
+4. Ele confere o Python e o Chrome, organiza a pasta, instala e cadastra as empresas
+   pelos certificados digitais do computador.
+5. Quando ele disser "Finalizei", siga a parte "CONFIGURAÇÃO INICIAL", lá embaixo.
+
+
+JEITO 2 - INSTALAR SOZINHO
+--------------------------
+1. Precisa ter:
+   - Windows 10 ou 11;
+   - Python 3.11 ou mais novo: https://www.python.org/downloads/
+     (na instalação, MARQUE a opção "Add python.exe to PATH");
+   - Google Chrome.
+2. Descompacte o Espartano.zip numa pasta fixa. Sugestão: Área de Trabalho\Espartano.
+   Confira que o arquivo espartano.py ficou direto dentro da pasta Espartano.
+3. Dê dois cliques em INSTALAR.bat. Ele instala o que falta e cria o atalho "Espartano"
+   na Área de Trabalho (atalho de teclado: Ctrl+Shift+H).
+4. Siga a parte "CONFIGURAÇÃO INICIAL".
+
+
+CONFIGURAÇÃO INICIAL (na tela do Espartano, sempre feita por você)
+------------------------------------------------------------------
+Abra o Espartano pelo atalho. Na primeira vez abre o "Vamos configurar", com 5 passos:
+  Passo 1 - Conta do Google: escolha a conta do Chrome onde está o Claude
+            (com a extensão Claude in Chrome). Único passo obrigatório.
+  Passo 2 - Quem emite: você, o Espartano, o Claude ou o Muse.
+  Passo 3 - Certificados: o Espartano lê os certificados do computador e cadastra as empresas.
+  Passo 4 - Autorização das IAs (opcional): se quiser que o Claude mande o Espartano emitir
+            notas de verdade sem o seu clique em cada uma, autorize aqui digitando AUTORIZO,
+            com prazo e quantidade. Se não quiser agora, clique em "Pular esta etapa":
+            cada nota de verdade vai esperar o seu clique. Dá para autorizar ou revogar
+            depois em: menu ☰ > Cadastros > Autorizações para IAs.
+  Passo 5 - Liberar a escolha automática do certificado (pede administrador uma vez).
+
+Empresas sem certificado (gov.br ou usuário e senha do portal): cadastre em
+menu ☰ > Empresas > + Nova empresa. A senha é você que digita, na tela. Ela fica guardada
+no Gerenciador de Credenciais do Windows, nunca em arquivo.
+
+
+RECOMENDADO
+-----------
+App "Baixar NFS-e" (Microsoft Store, CECHINEL): com ele o Espartano lê o XML das notas
+sem o "não sou robô", confere com o portal e baixa as notas por período.
+
+
+PARA APRENDER
+-------------
+menu ☰ > Treinamento: passo a passo de cada tela e o botão "Quer ver como faz?"
+(o mouse anda na tela e mostra onde clicar, com dados inventados; nada é salvo).
+Leia também a pasta "1 - LEIA-ME" (guia, novidades e segurança).
+
+
+REGRAS DE SEGURANÇA
+-------------------
+- O Claude e o Muse nunca digitam senha, código do gov.br ou dados do certificado.
+- O "não sou robô" é sempre você que resolve.
+- Só você autoriza o Claude a emitir de verdade, e pode revogar quando quiser.
+- Uma nota por vez. Cancelamento só pela tela, digitando CANCELAR.
+- A segurança também depende do computador: Windows atualizado, antivírus ligado
+  e usuário do Windows com senha.
+
+
+ATUALIZAR
+---------
+menu ☰ > GitHub e contatos, ou no terminal:  python espartano.py atualizar
+Cadastros, prompts e senhas não são tocados.
