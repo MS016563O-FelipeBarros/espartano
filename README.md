@@ -2,6 +2,33 @@
 
 Acessório de **login no Emissor Nacional de NFS-e** ([nfse.gov.br](https://www.nfse.gov.br/EmissorNacional)) para quem emite nota de serviço com a ajuda do **Claude** ou do **Muse**, ou sozinho. Ele entra no portal pela empresa escolhida (certificado digital, procuração ou gov.br) e entrega ao assistente um **leia-me** com o que aquela empresa pode emitir.
 
+> [!NOTE]
+> **✅ Material atualizado: versão 1.10.7 · última atualização em 23 de dezembro de 2026.**
+
+<details>
+<summary><b>🆕 O que tem nesta atualização (clique para abrir)</b></summary>
+
+<br>
+
+**Novidades da 1.10.7**
+- **Assinatura do autor** no programa, na tela, no instalador e em todos os documentos.
+- **Menos alarme do antivírus:** o passo que pede administrador agora usa um script visível e comentado, que diz o que faz e é apagado no fim.
+
+**Desde a versão anterior do GitHub (1.7.3)**
+- **Muitas notas de uma vez:** por planilha (a modelo ou a sua), texto colado ou tabela na tela. O Espartano mostra o que entendeu, você confere e ele emite uma nota de cada vez.
+- **Várias empresas em sequência:** uma planilha por empresa ou tudo numa planilha só, com a coluna Empresa. Quem emite é reconhecido só pelo CNPJ ou pelo nome exato.
+- **IBS/CBS de 2027:** card próprio em Modelos de emissão, conferência de cClassTrib e indicador da operação, e tabelas oficiais (Anexo VIII).
+- **Consulta CNAE e NBS indicado:** códigos de serviço de cada CNAE e os NBS que combinam, pela tabela oficial LC 116 x NBS.
+- **Padrão do contador:** modelos de emissão com observações prontas, e a alíquota do Simples puxada do fechamento.
+- **Procurações no certificado:** liga ao certificado do escritório as empresas que ele representa.
+- **Baixar notas** de qualquer empresa, em XML, PDF ou os dois, com relatório em planilha.
+- **Endereço do tomador opcional:** nota para CPF sem CEP e número.
+- **Correções** de todos os testes feitos no computador.
+
+O detalhe de cada versão está em [1 - LEIA-ME/NOVIDADES.md](<1 - LEIA-ME/NOVIDADES.md>).
+
+</details>
+
 > [!CAUTION]
 > ## ⚠️ O Espartano auxilia. Ele não substitui o seu contador.
 >
