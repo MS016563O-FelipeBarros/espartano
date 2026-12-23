@@ -683,3 +683,7 @@ competência <hoje ou mm/aaaa>.
 4. Com o meu "sim", emita e deixe o download do PDF e do XML pronto com o captcha para mim.
 5. Se eu pedir, envie o PDF ao meu cliente no WhatsApp com a saudação do horário.
 ```
+
+---
+<!-- ESPARTANO-AUTORIA -->
+*Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita.*

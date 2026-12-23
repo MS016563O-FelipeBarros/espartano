@@ -58,3 +58,7 @@ preenche nem clica no portal. **Trabalhe só pela janela do Espartano: não digi
 - Pediu login ou "não sou robô": **pare** e me chame. Não tente resolver.
 - O validador ou o Espartano mostrou erro: me diga a mensagem como apareceu, sem inventar valor.
 - Nada do teste vai para a sua memória: só o aprendizado (passos, erros e soluções), sem nome, documento ou valor.
+
+---
+<!-- ESPARTANO-AUTORIA -->
+*Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita.*

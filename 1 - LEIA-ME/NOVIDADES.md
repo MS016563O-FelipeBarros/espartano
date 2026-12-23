@@ -2,6 +2,414 @@
 
 A versão mais nova fica no topo. Para começar, leia o [LEIA-ME](LEIA-ME.md).
 
+## Novidades da 1.10.7: assinatura do autor e menos alarme do antivírus
+- **Autoria**: o Espartano agora traz a assinatura de quem o criou, **Márcio Felipe Barros Medeiros** (GitHub e
+  Instagram), no código, na tela, no instalador e em todos os documentos. No menu ☰, embaixo de Treinamento e do
+  "Instalado em": **Desenvolvido por Márcio Felipe Barros Medeiros · Distribuído de forma gratuita**.
+- **Antivírus**: o passo que pede administrador uma vez (para o Chrome escolher o certificado sozinho) rodava um
+  PowerShell escondido e codificado, padrão que antivírus confundem com vírus. Agora é um script **visível e
+  comentado**, que diz o que faz, e é apagado no fim. Se o Windows ainda avisar ao baixar, veja "Se o Windows ou o
+  antivírus bloquear" no LEIA-ME.
+
+## Novidades da 1.10.6: endereço do tomador opcional
+- **CPF não exige mais CEP e número** (pedido do Felipe: o portal emite nota para CPF sem endereço). Na ficha, na
+  lista, na tabela e na planilha modelo, **CEP, número e complemento ficam abertos e opcionais**. Se você puser o CEP,
+  o Espartano preenche o endereço no portal e pede também o número (o portal exige quando o endereço é informado).
+  CEP inválido continua sendo avisado. Número sem CEP: avisa que o endereço não vai para a nota.
+
+## Novidades da 1.10.5: conferência da revisão pelo rótulo (IBS/CBS em 2027)
+- Com IBS/CBS = Sim, a revisão do portal mostra os percentuais do IBS e da CBS, e o Espartano parava com falso alarme
+  "alíquota do Simples". Agora cada valor é conferido **pelo rótulo dele**, nunca por qualquer "%" da página.
+- O que a revisão **não mostra** é conferido antes, lendo de volta o que ficou no portal: a **alíquota do Simples** na
+  etapa Valores e o **indicador da operação** na etapa Serviço. Se não deu para conferir em lugar nenhum, a nota para
+  (a conferência não é pulada). Cada nota registra onde cada valor foi conferido.
+- "Emitir de verdade" depois do teste usa o que foi conferido no teste em rascunho, só se o valor da ficha for o mesmo.
+
+## Novidades da 1.10.4: quem emite só pelo CNPJ ou pelo nome exato
+- **Grave (planilha de várias empresas)**: um pedaço de nome na coluna Empresa (uma palavra do nome, ou o nome
+  com algo a mais) era aceito quando só uma empresa batia, e a nota podia ir para o cliente errado. Agora só entra sozinho o
+  **CNPJ completo e válido** de uma empresa cadastrada ou o **nome igual** (razão social ou fantasia; acento, maiúscula,
+  espaço e pontuação não contam) de **uma** empresa só. Nome parcial ou parecido é **recusado com sugestão** ("Você quis
+  dizer …?") e você escolhe a empresa na própria linha. CNPJ e nome que não batem, matriz e filial com o mesmo nome,
+  CNPJ inválido ou pela metade também são recusados. O resumo mostra o **nome e o CNPJ** de quem vai emitir.
+- **CNPJ com 13 números** (o Excel tirou o zero da frente): o Espartano avisa e sugere, sem corrigir sozinho.
+- **Selecionar empresa**: o Enter só escolhe quando sobra uma empresa na busca; com mais de uma, clique na certa.
+- **Nota sem tomador repetida** (mesma planilha importada duas vezes): avisa "parece repetida" e a linha vem
+  desmarcada; duas vendas iguais sem tomador podem ser verdadeiras, então a decisão é sua.
+- **Texto com Tab e sem cabeçalho** reconhece "Não Identificado" como sem tomador.
+- **Pacote de parâmetros**: telefone escrito em observação ou descrição também sai (como CPF e e-mail).
+
+## Novidades da 1.10.3: privacidade, IBS/CBS no portal e planilha de várias empresas
+- **Privacidade (grave)**: o pacote de **Exportar parâmetros** levava o CPF e o nome do procurador das empresas que
+  entram por procuração. Agora o pacote só leva uma **lista fechada de campos permitidos** (empresa, padrões, alíquotas,
+  observações, IBS/CBS): procurador, e-mail, telefone, endereço, certificado, senha, notas e pastas do computador ficam
+  de fora, e um campo novo nunca sai sem querer. CPF e e-mail escritos em descrições e observações saem como
+  [CPF retirado] / [e-mail retirado] (o CNPJ fica). O mesmo vale para o padrão .md. Ao importar (também um pacote antigo),
+  a empresa por procuração entra **sem o vínculo** e aparece com **🤝 escolha o procurador** em Cadastros → Empresas.
+- **IBS/CBS no passo Serviço (grave para janeiro)**: o portal recarrega a lista do cClassTrib depois do CST (e a do
+  indicador depois do cClassTrib) e apagava o valor já escolhido. O robô agora espera a lista assentar, escolhe, confere
+  se ficou e tenta de novo; antes de avançar confere os três juntos. Na revisão, confere também **CST, cClassTrib e
+  indicador** antes de Emitir.
+- **Retenções na revisão**: nota com IRRF, CSLL, CP ou desconto não para mais com falso erro: o líquido esperado é o
+  valor menos as retenções e descontos (com ISS retido, o líquido não pode passar desse valor).
+- **Importar parâmetros** traz de volta o quadro IBS/CBS da empresa (o seu vence; diferença vira escolha).
+- **📚 Várias empresas numa planilha** (Emitir nota → Muitas notas): uma planilha só, com uma coluna **Empresa** (CNPJ ou
+  nome do cadastro). O Espartano separa por empresa, confere cada uma e **recusa a linha** de empresa não reconhecida,
+  dizendo o porquê. Depois põe na fila de cada empresa e leva para **Várias empresas em sequência**. Tem planilha
+  modelo própria (com a aba Empresas) e o comando `python espartano.py varias <planilha> [--criar]`.
+- **Conferência da lista** avisa já no resumo: empresa do Simples sem alíquota do mês (⛔ resolva antes) e empresa MEI
+  (⚠ sem alíquota de ISS, soma alta para o limite do MEI). A linha diz se ficaria como rascunho na fila.
+- **Texto livre**: "não identificado", "consumidor final" ou "sem tomador" viram nota sem identificação do tomador.
+- **Tabela**: trocou o serviço e o NBS/complementar foi digitado à mão? A célula pergunta **"Usar o do serviço novo"**
+  ou **"Manter o meu"**.
+- **Pequenos**: PIS/COFINS inválido ("ab", "-1") agora é erro; o aviso do NBS fora da tabela não indica mais o mesmo NBS
+  que acabou de apontar; sobras de edição (.orig) saíram do pacote e a conferência acusa arquivo que não deveria estar lá.
+
+## Novidades da 1.10.2: IBS/CBS de 2027 e impostos da etapa Valores
+- **IBS/CBS (obrigatório a partir de 01/01/2027)**: com "Preencher IBS/CBS = Sim" o portal exige compra governamental,
+  destinatário é o adquirente, CST, cClassTrib e indicador da operação. Agora estão na ficha (seção 🧾 IBS/CBS), em
+  Modelos de emissão (card 🧾 IBS/CBS desta empresa e, em cada serviço, cClassTrib / CST / Indicador) e no padrão .md.
+  O robô preenche esses campos no portal.
+- **Quem preenche** (Ato Conjunto RFB/CGIBS nº 7/2026): regime regular (Presumido/Real) desde 01/10/2026; Simples a
+  partir de 01/01/2027; em 2026, Simples e MEI = Não. **MEI em 2027: não achei fonte oficial clara**: o contador decide
+  em Modelos de emissão, e sem essa decisão a ficha barra.
+- **Indicação pelo Anexo VIII**: cClassTrib e indicador da operação vêm da tabela oficial da Receita Federal (por serviço
+  e NBS). Com uma opção só, entra sozinha; com mais de uma, a ficha barra até você escolher. Sempre é indicação:
+  confirme com o contador. O CST sai dos 3 primeiros números do cClassTrib.
+- **Retenções e descontos** (seção 💰 da ficha): IRRF, CSLL, contribuição previdenciária, descontos condicionado e
+  incondicionado e situação do PIS/COFINS. Suspensão do ISS ou benefício municipal = emita direto no portal (a ficha
+  avisa). **Lucro Presumido e Lucro Real ainda não foram testados no portal com o Espartano**: a ficha avisa.
+- **Simples sem alíquota do mês** agora barra a ficha: importe o fechamento ou peça ao contador.
+- **Mais rápido e mais claro**: o erro do portal ao avançar uma etapa aparece na hora (antes esperava 45 s); na
+  sequência de empresas, as do mesmo certificado vão juntas (menos reinícios do navegador); a fila no terminal não faz
+  login de novo se o navegador já está na empresa.
+- **Parâmetros**: a cópia automática leva também `emissoes.md` e `historico.md` de cada empresa (a fila não: é
+  temporária). O pacote exportado leva os CNAEs de serviço e os complementares exigidos (sem procuradores). Ao importar,
+  o Espartano mostra o que está diferente e você marca o que quer trocar.
+- **Baixar notas**: período sem datas, invertido ou inválido (mês 13, ano com letra) é explicado na tela.
+- **Linha de comando**: `fila <CNPJ> emitir --teste --ids …` cita no resumo as fichas pedidas que não foram testadas.
+
+## Novidades da 1.10.1: correções do teste no PC
+- **Tabela de notas: NBS e complementar sempre do serviço da linha.** Trocar o serviço (escolhendo, digitando ou colando
+  do Excel por cima) apaga o NBS, o complementar e a alíquota que tinham vindo do serviço antigo e puxa os do novo. O que
+  você digitou à mão fica, mas a célula fica **laranja** quando não bate com o indicado para o serviço.
+- **Segunda barreira**: ao montar a lista (e no validador da ficha), um NBS ou complementar que não combina com o serviço
+  aparece na própria linha com ⚠ ("pode ter vindo de outro serviço").
+- **Alíquota do Simples na tabela**: nova coluna no fim da tabela, puxada de Modelos de emissão.
+- **Limpar** limpa de verdade, mesmo com um campo em edição ou uma busca ainda em andamento.
+- **Colar do Excel com cabeçalho**: a 1ª linha só com textos (CPF/CNPJ, Nome, Valor…) é pulada e o aviso diz isso.
+- **Uma pergunta por vez**: as perguntas que o Espartano abre sozinho (regime, nota fora do padrão, alíquota do mês)
+  esperam o aviso de responsabilidade e aparecem uma depois da outra, sem tampar botões.
+- **Procuração que não existe**: quando o portal responde "Não foi encontrada procuração…", o Espartano para na hora e
+  explica que este certificado não tem procuração desta empresa (antes esperava ~1 minuto).
+- **Baixar notas**: se nenhum arquivo foi salvo (ex.: "só PDF" sem PDF pronto), a mensagem começa com ⚠ e o motivo;
+  com parte dos PDFs faltando, 🟡.
+
+## Novidades da 1.10.0: baixar notas de qualquer empresa e várias empresas em sequência
+- **Baixar notas com empresa própria**: em ☰ → Baixar notas, o campo **Empresa** escolhe de qual empresa baixar, sem
+  trocar o login do portal (e trocar a empresa no topo não muda esta escolha).
+- **XML, PDF ou os dois**: escolha **XML + PDF (DANFSe)**, **só XML** ou **só PDF** antes de **📥 Baixar marcadas**. O PDF
+  vem do app Baixar NFS-e (Zip > PDF/DANFSe). O DANFSe do portal pede o "não sou robô", que é sempre seu: o Espartano
+  não resolve. A coluna PDF mostra ✓ (já gerado) ou "falta".
+- **📊 Relatório (planilha)**: planilha .xlsx das notas da lista (ou só das marcadas), como a lista do portal: número,
+  chave, datas, prestador, tomador, serviço, descrição, valor, situação e total.
+- **Várias empresas em sequência**: em Muitas notas, **📥 Importe uma planilha de outra empresa** traz a planilha, o
+  texto ou a tabela de outra empresa (sem trocar o login). Em **🏢 Várias empresas em sequência**: **🔎 Conferir antes**
+  (certificado, cadastro, regime e notas de todas), **🧪 Testar em sequência** e **Emitir todas em sequência**, uma
+  empresa depois da outra.
+- **Segurança da sequência**: a cada nota o Espartano lê no portal qual empresa está logada, antes de preencher e de
+  novo logo antes de clicar em Emitir. Empresa diferente (ou ilegível) = nada é emitido e a sequência para. Erro que
+  deixa dúvida para tudo; nenhuma nota passa para outra empresa. Login que falha só pula aquela empresa.
+- **Um relatório só no fim**: notas feitas, valor total, erros, sem confirmação e não tentadas por empresa, com
+  **📥 Baixar** de cada uma. Só diz "sem pendências" quando tudo deu certo. Terminal: `sequencia <CNPJ> <CNPJ> … --checar | --teste`.
+- **Treinamento**: guias e demonstrações novas "Várias empresas em sequência" e "Baixar notas de qualquer empresa".
+- Correções: colar do Excel na tabela de notas voltou a cair nas colunas certas (na 1.9.9 a observação ia para o NBS;
+  NBS e Complementar agora ficam no fim, na ordem da planilha modelo); tabelas estreitas mostram o nome de cada campo.
+
+## Novidades da 1.9.9: tabela casada, parâmetros guardados e layout revisado
+- **Tabela de notas casada**: digitou o código (ex.: 1401), o Espartano já põe o **NBS** e o **complementar municipal**
+  indicados (o padrão da empresa primeiro; sem padrão, pela tabela oficial e pelo CNAE). Clicando no campo aparecem os
+  indicados com o nome; dá para digitar outro por sua conta e risco (NBS inexistente é erro; fora da tabela é aviso).
+  A planilha e o texto também aceitam as colunas NBS e Complementar.
+- **Aviso de responsabilidade** ao emitir (nota única, fila ou lista, e no terminal): os parâmetros preenchidos sozinhos
+  são indicação; usar ou validar antes com o contador é decisão de quem dá o comando.
+- **Modelos de emissão** agora fica em **Cadastros** (menu ☰), e há atalhos no Início para Emitir nota e Modelos.
+- **Parâmetros nunca se perdem**: ao abrir uma versão nova e antes de atualizar, o Espartano faz uma cópia de empresas,
+  padrões, alíquotas e observações em `dados\backups` (guarda 15). **📦 Exportar / Importar parâmetros** leva tudo para
+  outro computador (sem senhas, sem certificados, sem notas); importar só junta o que falta, nunca apaga nem troca.
+- **Layout**: o ✕ não fica mais embaixo do olhinho; toda janela tem ✕ para fechar e responder depois; a lista de
+  Prompts ficou compacta (explicação ao passar o mouse); revisão automática de todas as telas e janelas em 1920, 1280,
+  960, 640 e 480 px.
+- **Treinamento**: demonstrações novas de Modelos de emissão (padrão, fechamento do Simples, observações, parâmetros),
+  Certificados e Prompts; os avisos do mês e da nota fora do padrão não abrem no meio de uma demonstração.
+- Enquanto o Espartano trabalha, o Windows não entra em descanso nem desliga por inatividade.
+- Correções: 0,06 na planilha avisa na linha; alíquota acima de 33 fica marcada na ficha; terminal mostra mensagem
+  simples em vez de erro técnico; "mudou" sem alíquota é recusado; observação acima de 500 caracteres avisa; CNPJ/CPF
+  com dígito errado e regime inválido são recusados no cadastro; erro de certificado explicado.
+
+## Novidades da 1.9.8: correções do teste da 1.9.7 e observações prontas
+- **Fechamento do Simples de outra empresa é recusado** (tela, API e terminal): o Espartano mostra as duas empresas e
+  oferece abrir a certa, se ela estiver cadastrada. Matriz e filial (mesma raiz de CNPJ) continuam valendo.
+- **Recibo do PGDAS-D**: a conta continua, mas nada vem marcado. O Recibo não separa comércio de serviço, então só grava se
+  você confirmar que toda a receita do mês foi de serviço, ou se digitar a alíquota do contador. Prefira a Declaração ou o Extrato.
+- **Guia DAS** agora explica: é o boleto de pagamento, não traz a receita dos 12 meses; mande a Declaração ou o Extrato.
+- **A alíquota que você digitou ou trouxe do fechamento vence a nota do mesmo mês.** Se uma nota lida vier com outra
+  alíquota, o Espartano pergunta em Modelos de emissão: manter a gravada ou usar a da nota.
+- **Mesma regra de alíquota em todo lugar**: 6, 6%, 6,00 e 0,06 (célula de porcentagem do Excel) viram 6,00%. Quando o
+  valor é convertido, o Espartano mostra como entendeu antes de gravar.
+- **📝 Observações prontas por empresa** (Modelos de emissão): textos como "Honorários contábeis referente a {MM/AAAA}".
+  Na ficha, escolha em **📝 Observação pronta…** ao lado da Descrição: o texto entra já com o mês e você edita à vontade,
+  sem mudar o cadastro. Na tabela de notas, a coluna Observação sugere as mesmas. Vão junto no padrão (.md).
+- **🧭 Sugerir pelo CNAE** também sugere o código complementar do município, com o nome.
+- Lista completa de complementares do portal (Campo Grande/MS, 2044 opções em 295 códigos).
+- Padrão (.md) mais tolerante e mais seguro: aceita 1401, 140101, NBS sem pontos e complementar 11; avisa quando o
+  arquivo parece colado pela metade; ignora linhas com senha ou certificado.
+- **Validar ficha**: NBS com letras, com menos de 9 números ou fora da lista do portal agora é erro claro (o portal
+  não deixa escolher). NBS que existe mas não combina com o serviço continua só aviso. Alíquota acima de 33% é erro;
+  acima de 22% ou em decimal (0,06) avisa. Não quebra mais quando a pasta da empresa ainda não existe.
+- **Padrão**: não grava NBS inexistente, complementar com letras nem PIS/COFINS fora do formato (2 dígitos).
+- Na ficha, digitar 0,06 na alíquota pergunta "você quis dizer 6,00%?".
+- Padrão (.md) com "Validado pelo responsável técnico: sim" aparece como **declaração de quem mandou** (não verificada).
+- **Layout**: Modelos de emissão arrumado para tela dividida (o botão da alíquota não corta mais); tabelas de Empresas,
+  Certificados, Procuradores e Procurações viram cartões em 1/3 e 1/4 de tela, sem esconder os botões; o quadro
+  "Se você é o Claude ou o Muse" na fila fica recolhido para você (abre sozinho quando o Claude ou o Muse está no
+  comando); textos longos de Modelos viraram dicas ao passar o mouse.
+
+## Novidades da 1.9.7: padrão do contador, alíquota pelo fechamento do Simples e NBS explicado
+- **Padrão de emissão** (menu ☰ → Cadastros → Modelos de emissão, ou **📐 Padrão de emissão** no Editar empresa): adicione,
+  edite ou remova serviços (código, complementar, NBS com a lista dos indicados e o nome, local, ISS, descrição);
+  **🧭 Sugerir pelo CNAE** monta um pré-cadastro com o código e o NBS indicado.
+- **📤 Exportar / 📥 Importar padrão (.md)**: o contador monta o padrão, exporta em Markdown e manda ao cliente, que
+  importa no Espartano dele. O Espartano mostra o resumo antes de gravar; se o arquivo for de outra empresa, compara CNPJ,
+  regime e CNAEs e diz se serve ou não, com o motivo (dá para absorver mesmo assim). O arquivo não leva senha nem certificado.
+- **🧾 Importar fechamento do Simples (PDF)**: o Extrato ou a Declaração do PGDAS-D (recomendados) ou o Recibo
+  (leitura simples: receita e total do DAS, sem anexo nem faixa; a guia DAS não serve). O Espartano calcula a **alíquota do
+  Simples** (efetiva total, a do campo da nota) para o **mês seguinte**, mostra a faixa, o anexo, os 12 meses e a
+  alíquota do próprio fechamento; quando as duas diferem, você escolhe. Empresa com menos de 12 meses usa a receita
+  proporcionalizada. Avisa em vez de calcular quando há mais de um anexo, ISS retido, fator r ou competência de 2027
+  (as tabelas mudam). A parte do ISS aparece só para conferir.
+- **Começo do mês**: na 1ª vez que você usa a empresa no mês, o Espartano lembra de confirmar a alíquota com o
+  contador (Continua a mesma / Mudou / Importar o fechamento). A alíquota vista nas notas antigas virou pergunta.
+- **Nota fora do padrão**: explica o NBS da nota (ex.: 1.2606.00.00 é o "outros" só dos serviços pessoais, não um
+  genérico para tudo), mostra o "outros" certo do serviço e tem o botão **✏️ Definir outro padrão**.
+- **Validar ficha** (tela Prompts) ganhou o campo NBS.
+- Terminal: `simples <CNPJ> <PDF> [--aplicar]` e `padrao exportar|importar`.
+
+## Novidades da 1.9.6: ajustes do teste da 1.9.5
+- O **Validar ficha** (tela Prompts e o validador que o Claude e o Muse usam) agora também avisa quando o NBS não
+  aparece na tabela oficial para o serviço ou foge do padrão da empresa. É só aviso, nunca trava.
+- O aviso **fora do padrão** mostra o **nome do código complementar** (ex.: 011 = manutenção de máquinas de
+  refrigeração), pela lista do portal em `3 - Parametrização/Complementares municipais do portal.csv`. A mesma lista
+  aparece no campo complementar da ficha antes da 1ª nota; município sem lista se completa sozinho quando o portal mostrar.
+
+## Novidades da 1.9.5: NBS indicado e nota fora do padrão explicada
+- **Nota fora do padrão**: o aviso agora mostra lado a lado o **padrão atual** e o que saiu **na nota** (código de
+  serviço, complementar, NBS, local, descrição), com o **nome de cada código**, e alerta quando o NBS da nota não
+  combina com o serviço na tabela oficial (ex.: um NBS de "serviços pessoais" numa nota de manutenção). Aí fica fácil
+  decidir entre **Absorver** e **Foi emitida errada**.
+- **NBS indicado**: o NBS segue o código de serviço (CNAE → código de serviço → NBS), pela tabela oficial LC 116 x NBS
+  (nova `3 - Parametrização/Tabela NBS x LC 116.csv`), com os **nomes exatos do portal** (lista de 917 NBS e dos 337 códigos de tributação nacional, lida do Emissor Nacional em 22/12/2026). O portal não filtra o NBS pelo serviço: por isso a indicação vem da tabela. Aparece na **🔎 Consulta CNAE** (embaixo de cada código), no
+  campo **NBS da ficha** (lista com nomes, o padrão da empresa primeiro, e "✓ combina" ou "⚠ não aparece na tabela")
+  e nos avisos do validador. Terminal: `python espartano.py nbs <código> [CNPJ]`.
+- **Indicação, não regra** (botão ℹ): pode ser ignorada; confirme com o seu contador ou responsável técnico para evitar
+  multas e autuações. Nada trava a emissão.
+- O Claude e o Muse agora usam o **padrão do serviço** (código, complementar e NBS) e só olham a última nota do tomador
+  para conferir: se ela fugir do padrão, perguntam antes de emitir (antes copiavam a última nota, que podia estar errada).
+- Treinamento: guia **NBS indicado e nota fora do padrão** (tema Parametrização); skills, prompts, LEIA-ME e README.
+
+## Novidades da 1.9.4: ajustes do teste da 1.9.3
+- **Consulta CNAE**: se a Receita não acha o CNPJ (MEI ou empresa nova), a tela avisa e você digita o CNAE principal e
+  os secundários e clica em **Guardar CNAEs da empresa**. Ficam no cadastro e a "Atualizar CNAEs da Receita" só troca
+  quando você pedir.
+- CNAE escrito como no cartão CNPJ (**82.19-9-99**) é aceito; o que não for CNAE aparece como "Não entendi".
+- **Procurações**: a lista atualiza na hora depois de **Vincular**.
+- Login por procuração: o Espartano agora reconhece o cabeçalho do portal "CNPJ: … / Representado por: …", não
+  escolhe de novo se o portal já está na empresa certa e avisa que o portal abre no navegador do Espartano (mesmo com a
+  tela no seu Chrome), que é o que deixa a escolha da empresa ser automática.
+
+## Novidades da 1.9.3: procuração no certificado e Consulta CNAE
+- **🤝 Procurações no certificado** (menu ☰ → Certificados): no certificado de uma pessoa (e-CPF) ou de um escritório
+  (e-CNPJ), digite os CNPJ ou CPF que ele representa no portal e clique em **Vincular**. A empresa passa a entrar com
+  esse certificado e o Espartano escolhe ela em "Representado por". Mostra a lista, com **Acessar** e
+  **Tirar procuração**. O cadastro da empresa por procuração agora aceita e-CNPJ (escritório) e CPF representado.
+- **🔎 Consulta CNAE** (menu ☰ → Empresas, no topo ou na linha da empresa): os CNAEs da empresa (principal e
+  secundários, da Receita) ou um CNAE digitado (do Simples ou do MEI), com os códigos de serviço que combinam e os
+  outros desdobros do mesmo item (ex.: 17.02.01 a 17.02.05). Só recomenda, nunca trava.
+- Tabela de CNAE ampliada (ensino e treinamento, informática, engenharia, apoio administrativo, manutenção e outros).
+  Apoio administrativo (8219-9/99) agora indica 17.02.02 (expediente, secretaria e apoio administrativo).
+- Terminal: `python espartano.py cnae <CNPJ ou CNAE>` e `python espartano.py procuracao <certificado> <representado>`.
+- Treinamento: guias e "Ver como faz" de **Procuração no certificado** e **Consulta CNAE** (tema Parametrização);
+  skills do Claude e do Muse, prompts, LEIA-ME e README atualizados.
+
+## Novidades da 1.9.2: ajustes do teste da 1.9.1
+- Valor com espaço no milhar (**1 500,00**) agora vira 1.500,00 (antes virava 500,00 sem avisar) e a linha avisa
+  para conferir. Vale também para "R$ 1 500,00" e valor antes do CPF/CNPJ.
+- Planilha ou texto com as colunas trocando de lugar a cada linha (CPF/CNPJ;valor e valor;CPF/CNPJ) é lida certo,
+  inclusive valor que o Excel encurtou (2300,4 ou 99.9).
+- Texto com linhas separadas por espaço e só algumas com Tab não perde mais a 1ª nota.
+- CPF/CNPJ escrito só com espaços ("111 444 777 35") é reconhecido; se os dígitos estiverem errados, a linha aparece
+  com "CPF/CNPJ inválido" em vez de sumir.
+- Lista de Serviço mostra o nome de cada código (ex.: 14.01 Manutenção e conserto, 14.06 Instalação e montagem,
+  14.02 Assistência técnica).
+- Janela estreita: "Muse TESTE" não quebra mais em duas linhas no seletor.
+
+## Novidades da 1.9.1: tabela com cara de planilha, tela que se ajusta e treinamento por temas
+- **Tabela como o Excel** em "🧱 Montar a tabela aqui": linhas e colunas divididas, cabeçalho e coluna do CPF/CNPJ
+  fixos ao rolar, célula vermelha onde falta algo. CPF/CNPJ, valor (1000, 10000,00) e CEP podem ir com ou sem pontos:
+  o Espartano arruma sozinho. Enter desce para a próxima linha.
+- **Coluna Serviço com lista**: serviços que a empresa já usou e os indicados pelo CNAE, **Preenchimento automático**
+  e, no fim, **Nenhum desses: digitar o código** (com ou sem pontos, ex. 1401).
+- **Colar um texto** agora explica como escrever, com 3 exemplos prontos (dados inventados). Dá para colar tudo numa
+  linha só, do WhatsApp ou do e-mail: o Espartano separa as notas, junta nota quebrada em duas linhas, entende valor
+  antes do CPF/CNPJ e avisa "Separei N notas que estavam juntas: confira". Bateria de 36 textos bagunçados: 36 certos.
+- Planilha com colunas trocadas só em algumas linhas: o Espartano acha o CPF/CNPJ ou o valor fora do lugar e avisa
+  na linha. Mesmo CPF/CNPJ com nomes diferentes (ou o contrário) na lista também gera aviso.
+- **Tela que se ajusta ao Windows** (metade, terço, quarto e tela cheia): o seletor Você/Espartano/Claude/Muse vira
+  uma faixa fixa logo abaixo do topo e os cartões de "Emitir nota" ficam compactos.
+- "Cancelar nota" saiu da tela Emitir nota (continua no menu ☰).
+- **Central de treinamento por temas**: Parametrização, Portal, Emissão de nota, Cancelamento, Baixar notas, Claude e
+  Muse, Ajuda. Clique no tema e aparece a lista compacta dos treinamentos dele, cada um com o passo a passo e
+  **▶ Ver como faz**. A tela em que você está já abre no tema certo. Novos guias: uma nota, fila, modelos, portal.
+- Tutorial animado não mostra mais "Clique em ." vazio. Terminal: `fila <CNPJ> lote` dá mensagem clara se o arquivo
+  não existe, mostra as colunas numeradas e conta os CPF/CNPJ inválidos.
+
+## Novidades da 1.9.0: muitas notas de uma vez, mais fácil
+- **Menu ☰ → Emitir nota** (no lugar de "Fila de notas"): uma nota, várias em fila, **muitas notas** (planilha, texto ou
+  tabela), ver a fila e testar em rascunho. **Cancelar nota** continua direto no menu.
+- **Muitas notas: planilha, texto ou tabela**: quatro jeitos de trazer as notas: baixar a planilha modelo, subir a
+  planilha preenchida (até uma planilha sua, fora de ordem), colar um texto ou **🧱 montar a tabela na tela**. Na tabela,
+  CPF pede CEP e número (ficam em vermelho até preencher) e dá para colar do Excel dentro dela.
+- **🧱 Editar como tabela**: depois de ler o texto ou a planilha, leva as notas para a tabela para arrumar o que ficou
+  bagunçado e ler de novo.
+- **Serviço em branco**: o Espartano pergunta se usa o **serviço desta empresa** ou se **indica outro** (lista pelo
+  histórico e pelo CNAE).
+- Lista sem cabeçalho: o número do endereço (sem "nº") é reconhecido pela coluna que anda junto com o CEP.
+- **Pelo terminal (Claude)**: `fila <CNPJ> lote <planilha>` ou `--texto "…"` mostra o resumo; `--criar` põe na fila.
+- **Treinamento**: novo guia e tutorial animado "Muitas notas de uma vez", prompt **Muitas notas (planilha, texto ou
+  tabela)** e as skills do Claude e do Muse com o passo a passo da emissão em lote.
+
+## Novidades da 1.8.9: valores sem centavos
+- Lista com todos os valores sem centavos (ex.: 500, 700, 800): uma 1ª linha sem CPF/CNPJ continua sendo nota (não é
+  confundida com título), também quando há código do cliente na 1ª coluna.
+- Texto livre: CPF/CNPJ colado no valor com vírgula ("…-09,250" ou "…-09,1.250,00") é lido.
+
+## Novidades da 1.8.8: complementar certo e nenhuma nota some
+- Escolher o complementar pela lista da ficha grava só os 3 dígitos (ex.: 009), como o portal espera. Código que não
+  está na lista do portal deixa a ficha como rascunho, com exemplos certos.
+- A lista de complementares guardada se completa sozinha quando o portal mostra mais opções.
+- Lista: uma 1ª linha que é nota sem documento (ex.: "Fulano;;500") não é mais tratada como título. Quando a 1ª
+  linha é ignorada como título, o Espartano avisa qual foi.
+- A mensagem de erro do teste não é mais cortada (mostra as opções de complementar).
+- Texto livre: CPF colado na vírgula ("12.345.678-09,250,00") é lido.
+
+## Novidades da 1.8.7: lista de complementares na ficha
+- O campo **Código complementar municipal** da ficha mostra a lista completa de opções que o portal já apresentou
+  para aquele município e serviço, com as do ramo da empresa (pelo CNAE) primeiro. A mensagem de erro também mostra
+  primeiro as do seu ramo.
+- Tela estreita com a página rolada: a folga abaixo da faixa azul não cresce mais.
+- Texto livre: CPF seguido de vírgula (ex.: "12.345.678-09, 250,00") é lido; título só com número na 1ª linha não
+  vira nota.
+
+## Novidades da 1.8.6: complementar e lista
+- **Código Complementar Municipal**: quando o portal barra por falta dele, a mensagem mostra as opções que o portal
+  oferece para escolher na ficha. O Espartano guarda que aquele município pede complementar para aquele serviço: da
+  próxima vez a ficha já avisa antes e não fica "pronta" sem ele. Em empresa sem notas, a ficha avisa para conferir
+  quando o município costuma pedir complementar.
+- **Lista**: título curto na 1ª linha ("Nº", "R$", uma letra) não vira nota; CPF que perdeu o zero da frente
+  (ex.: 12.345.678-09) é lido também no texto livre.
+- **Aviso**: ao ler as notas para cancelar, o aviso diz "lendo as notas no portal" (cancelando só quando cancela).
+- **Tela estreita**: a faixa azul não cobre mais o título da página.
+
+## Novidades da 1.8.5: pergunta do fim do teste só em quem testou
+- A pergunta "Emitir de verdade ou cancelar estas notas?" do fim do teste em rascunho agora aparece **só na tela que
+  mandou testar**. Se o teste foi feito pelo Claude, pelo Muse ou por outra tela aberta, a sua tela não abre a
+  pergunta: a fila mostra as notas testadas, cada uma com o seu botão, para você decidir com calma.
+
+## Novidades da 1.8.4: correções do reteste
+- **Aviso de trabalhando na hora**: o aviso azul e o selo lateral aparecem no mesmo instante em que o trabalho começa
+  (antes demorava alguns segundos) e ficam até 3 segundos depois do fim. Também aparecem no login feito pelo terminal
+  com a tela fechada, ao abrir o portal e ao baixar notas. Ler notas para cancelar ou conferir já não trava a tela.
+- **Lista/planilha mais esperta**: colunas separadas de CNPJ e CPF; linha de total sem documento é pulada; título na
+  primeira linha é ignorado; linha com CNPJ e CPF usa o CNPJ e avisa; linha com dois documentos pede uma nota por
+  linha; código de serviço que não existe na LC 116 ou alíquota estranha ficam marcados para corrigir (nada é trocado
+  em silêncio); mais nomes reconhecidos para a coluna de valor (honorários, mensalidade, preço…).
+- **Empresa sem notas aprendidas**: o serviço é sugerido pelo CNAE (ex.: conserto/manutenção → 14.09.01, 14.05.01).
+- **Mensagens mais claras** quando o portal pede código complementar ou NBS que não está na lista dele, e quando o
+  navegador não conecta. A busca do tomador tenta 3 vezes. Trava de login de um programa que já fechou é solta sozinha.
+- **Revisão**: a conferência da alíquota só é feita quando o portal mostra a porcentagem na revisão.
+- **Tela**: o aviso da tela não cobre o topo, o botão de baixar some quando há uma janela aberta e as tabelas rolam
+  na tela estreita.
+
+## Novidades da 1.8.3: selo de "trabalhando" e lista que conversa
+- **Selo na lateral direita** da tela ("🛡️ Espartano / Claude / Muse · trabalhando agora · não mexa no mouse nem no
+  teclado") enquanto qualquer um deles mexe na tela. A faixa, o selo e a borda azul aparecem juntos (antes a borda
+  vinha primeiro e a mensagem depois).
+- **"Você está tentando emitir…"**: ao montar a lista, o Espartano resume o que entendeu (quantas notas, para CNPJ,
+  CPF ou sem identificar, total, serviço, competência e como leu cada coluna). **Sim, é isso** segue; **Não, ajustar
+  as colunas** abre a tabela de colunas.
+- **Tabela de colunas ajustável**: diga o que é cada coluna pelo menu ou **arrastando o rótulo** de uma coluna para
+  outra; "Ler de novo com estas colunas" refaz a lista. As colunas podem estar em qualquer ordem (ex.: valor na
+  primeira, CNPJ na última); só cada linha precisa ter os dados da mesma nota. Cabeçalho com nomes diferentes (ex.:
+  "Doc", "Total") é completado pelo formato das linhas.
+
+## Novidades da 1.8.2: aviso "estou trabalhando" sempre visível
+- O aviso azul (borda na tela e faixa "O Espartano está trabalhando. Não mexa no mouse nem no teclado.") aparece em
+  **tudo** o que mexe no portal ou no teclado: fila, nota única, teste em rascunho, login (também o feito pelo
+  terminal ou pelo Claude), cancelar, conferir/baixar notas, ler notas no portal, trocar de empresa e colar o pedido
+  no Claude. Quando o Claude ou o Muse estão trabalhando, o aviso diz quem é.
+- O aviso volta para cima de todas as janelas a cada 3 segundos (o navegador do portal não o cobre mais) e não some
+  no meio de uma nota demorada feita pelo terminal. A tela do Espartano mostra a mesma faixa no topo.
+- Se o aviso não conseguir abrir, o motivo fica em dados\aviso_erro.txt.
+
+## Novidades da 1.8.1: lista mais esperta, fim do teste e janela de qualquer tamanho
+- **Depois do teste em rascunho** o Espartano pergunta: **emitir estas notas de verdade** (pede a sua confirmação de
+  responsabilidade e usa os rascunhos que o teste deixou) ou **cancelar estas notas** (saem da fila; nada é emitido).
+- **Janela pequena, de lado ou no canto**: o topo se arruma sozinho (esconde textos e botões secundários conforme o
+  espaço) e as páginas viram uma coluna; nada fica sobreposto.
+- **Leitura da lista**: lista sem cabeçalho é lida pelo formato de todas as linhas (o código do cliente não vira mais o
+  valor; com duas colunas de números, o Espartano pergunta qual é o valor). Valores "1.500", "1,500.00" e "R$ 1500"
+  ficam certos. Alíquota "6", "6%" ou célula em porcentagem vira 6,00 (e avisa se for diferente da do mês). Código do
+  serviço "1401" ou "14.01" é aceito. CPF que perdeu os zeros é reconhecido. Linha de TOTAL é pulada. Texto livre,
+  separado por vírgula ou por espaço também é lido. CSV do Excel (ANSI) mantém a Observação. Planilha .xls ou
+  corrompida dá uma mensagem clara.
+- **Validação na lista**: dígito do CPF/CNPJ, e-mail, CEP (00000-000 não vale), alíquota; corrigir um campo atualiza a
+  situação da linha; "Marcar todas" não marca as com problema; nota que já está na fila é avisada. O código de serviço
+  sugerido já vem preenchido (o mais usado nos últimos 3 meses).
+- **Robô**: endereço do tomador CPF (marca "Informar endereço", CEP + Tab, número e complemento); CNPJ com CEP da
+  Receita inexistente usa o CEP da lista; travessão, aspas curvas, reticências, < e > são trocados antes de digitar;
+  a revisão confere também o local da prestação e a alíquota do Simples.
+- **Local da prestação** da lista = o município da empresa (ou o da coluna Município), não o da última nota.
+- **A fila não para por causa de uma nota**: erro só daquela nota fica marcado e a fila segue; ela para quando não dá
+  para saber se a nota saiu, quando o portal cai ou depois de 3 erros seguidos.
+
+## Novidades da 1.8.0: fila por planilha ou lista, e fila sem nota duplicada
+- **Emitir → Planilha ou lista**: baixe a planilha **desta empresa** (.xlsx, com a empresa no topo, os serviços dela e a
+  alíquota do mês) ou **cole uma lista** de qualquer lugar (Excel, TXT, e-mail), com ou sem cabeçalho. Colunas:
+  CPF/CNPJ* e valor* (obrigatórios), código do serviço, alíquota, observação, e-mail, e **CEP e número para CPF**.
+  Planilhas de clientes com colunas CNPJ e CPF separadas, "Valor atual" e "E-mail" também são reconhecidas; colunas que
+  não interessam (código do cliente, NF…) são ignoradas.
+- O Espartano monta a lista com o padrão da empresa e **sugere**: o código de serviço que a empresa mais usa (nas linhas
+  sem código), a alíquota do Simples do mês e a descrição do modelo (para CPF troca "uso industrial e comercial" por
+  "uso residencial e doméstico"). Você confere, muda na própria lista, marca as notas e põe na fila. Linhas repetidas
+  (mesmo CPF/CNPJ e valor) são avisadas.
+- **Sem CPF/CNPJ na lista**: se a planilha ou a lista não traz o CPF/CNPJ do tomador (coluna faltando ou vazia), o
+  Espartano pergunta se é uma emissão **sem identificação do tomador**. Sim = as notas vão como "Tomador NÃO
+  identificado"; não = você digita o CPF/CNPJ na própria lista. Escrever "não identificado" na coluna também vale.
+- **Observação e forma de faturamento** (opcionais): dá para aplicar uma observação e a forma de faturamento (boleto,
+  PIX…) em todas as notas que estão sem; as duas entram no fim da descrição. Sem observação também emite.
+- **Tomador pessoa física (CPF)**: a ficha pede CEP e número; o robô preenche o endereço no portal (busca pelo CEP).
+- **Sem nota duplicada**: se o portal cair ou travar no meio da fila, o Espartano entra de novo, **confere em Notas
+  Emitidas se a nota saiu** (mesmo tomador e valor, no dia) e só então decide: se saiu, marca como emitida e segue; se
+  não saiu, tenta a mesma nota de novo (até 2 vezes) e continua de onde parou. Se não der para conferir, a fila para e
+  pede para você conferir. Uma nota que ficou "emitindo" (o Espartano fechou no meio) é conferida no portal antes de
+  qualquer outra coisa e nunca é emitida de novo sozinha.
+
+## Novidades da 1.7.4: aviso de nota emitida por cima de tudo
+- Quando uma nota **de verdade** é emitida (pela fila, ou quando o Claude ou o Muse avisam), abre uma janelinha
+  **sempre por cima de todas as outras**, com o número da nota e a hora, que só some quando você clica em
+  **Abrir o Espartano** ou **Fechar**. Antes, o Windows às vezes não deixava a tela do Espartano vir para a frente.
+- A tela do Espartano também vem para a frente com mais força e, se o Windows segurar, pisca na barra de tarefas.
+
 ## Novidades da 1.7.3: pacote pronto para o GitHub e instalação pelo Claude
 - **CLAUDE - LEIA-ME PRIMEIRO.md** na raiz: o Claude lê, pergunta onde está o pacote, confere o Python e o Chrome,
   organiza a pasta, instala, cadastra as empresas e entrega dizendo que falta só a configuração inicial.
@@ -376,3 +784,6 @@ A versão mais nova fica no topo. Para começar, leia o [LEIA-ME](LEIA-ME.md).
   `aprendizado.md`, `emissoes.md` e `notas\`. O prazo muda em `dados\config.json` (`retencao_horas`).
   O texto do pedido não vai mais para a `comunicacao.md`.
 
+---
+<!-- ESPARTANO-AUTORIA -->
+*Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita.*

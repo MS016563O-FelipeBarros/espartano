@@ -78,3 +78,6 @@ ATUALIZAR
 ---------
 menu ☰ > GitHub e contatos, ou no terminal:  python espartano.py atualizar
 Cadastros, prompts e senhas não são tocados.
+
+-----
+ESPARTANO-AUTORIA: Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita.

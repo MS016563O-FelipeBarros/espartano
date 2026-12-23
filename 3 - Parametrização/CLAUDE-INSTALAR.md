@@ -56,3 +56,7 @@ o Espartano baixa o XML e o PDF (DANFSe) das notas sem o "não sou robô". A ins
 - Uma vez por semana, use o prompt **Atualização semanal**.
 - Atualizar o programa: `python espartano.py atualizar`.
 - Mudar ou melhorar o Espartano a pedido da pessoa: siga `3 - Parametrização/CLAUDE-ATUALIZAR.md`.
+
+---
+<!-- ESPARTANO-AUTORIA -->
+*Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita.*

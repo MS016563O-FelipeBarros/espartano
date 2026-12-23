@@ -141,3 +141,7 @@ Não abra o portal e não emita nada. Diga à pessoa, com estas palavras ou pare
   `espartano-evolucao`): cópia antes, mudança, teste sem emitir, registro e exportação sem dados pessoais.
 - **Segurança e onde fica cada dado:** `1 - LEIA-ME/SEGURANCA.md`.
 - **O que mudou em cada versão:** `1 - LEIA-ME/NOVIDADES.md`.
+
+---
+<!-- ESPARTANO-AUTORIA -->
+*Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita.*

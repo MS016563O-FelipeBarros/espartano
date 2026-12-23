@@ -1,4 +1,5 @@
-"""Espartano: acessório de login do Emissor Nacional de NFS-e para o Claude, o Muse ou você mesmo.
+"""Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita.
+Espartano: acessório de login do Emissor Nacional de NFS-e para o Claude, o Muse ou você mesmo.
 
 O Espartano NÃO emite nota. Ele:
   1. cadastra as empresas (certificado A1 da empresa, certificado de pessoa com procuração, gov.br com procuração,
@@ -26,11 +27,20 @@ Uso:
                                            parametriza sem a tela (certificados, empresas, leia-me)
   python espartano.py fila <CNPJ> adicionar --competencia 2026-12-19 --tomador <doc> --servico 17.19.01 --valor 1500
                      --descricao "..." [--email ..] [--nbs ..] [--aliquota_iss 6,00] [--iss_retido sim] [--pronta]
+  python espartano.py fila <CNPJ> lote <planilha.xlsx|.csv|.txt> [--criar]   (muitas notas: lê, mostra o resumo; --criar põe na fila)
+  python espartano.py fila <CNPJ> lote --texto "<lista colada>" [--criar]
+  python espartano.py varias <planilha.xlsx|.csv> [--criar]   (notas de VÁRIAS empresas numa planilha só: coluna Empresa; separa e recusa empresa não reconhecida)
   python espartano.py fila <CNPJ> listar
   python espartano.py fila <CNPJ> emitir --teste [--ids a,b]   (modo teste: para na revisão, fica em Rascunhos)
                                            a emissão de verdade é sempre pela tela, com o clique da pessoa
+  python espartano.py sequencia <CNPJ> <CNPJ> … [--teste] [--checar]   (várias empresas, uma depois da outra, relatório único)
   python espartano.py avisar <CNPJ> --quem claude --numero <nº> --chave <chave> [--baixar app]   (Claude/Muse avisam que emitiram)
   python espartano.py avisar <CNPJ> --quem claude --fim --teste   (terminou o teste em rascunho)
+  python espartano.py cnae <CNPJ ou CNAE> [mais CNAEs]   códigos de serviço que combinam com o CNAE (só recomenda)
+  python espartano.py nbs <código do serviço> [CNPJ]     NBS indicados pela tabela oficial LC 116 x NBS (só indica)
+  python espartano.py simples <CNPJ> <PDF do PGDAS-D> [--aplicar] [--aliquota 6,00]   alíquota do Simples do mês seguinte
+  python espartano.py padrao exportar <CNPJ> [arquivo.md] | importar <CNPJ> <arquivo.md> [--aplicar]   padrão do contador
+  python espartano.py procuracao <CPF/CNPJ do certificado> <CNPJ ou CPF representado> [...]   liga empresas ao certificado
   python espartano.py status   (o Espartano está ocupado? consulte antes de mexer no portal)
   python espartano.py limpar [--horas 12]  apaga os arquivos de pedido mais velhos que o prazo de privacidade
 Tipos de prompt: leia, privacidade, varredura, analise, nota, varias, whatsapp_pedido, whatsapp_envio, baixar
@@ -59,7 +69,40 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSAO = "1.7.3"
+VERSAO = "1.10.7"
+
+# Tudo o que mexe no navegador/portal ou no teclado se registra aqui: enquanto houver algo, o aviso azul
+# ("O Espartano está trabalhando, não mexa") fica na tela (1.8.2).
+OCUPADO = {}
+
+
+def com_aviso(texto):
+    def deco(fn):
+        import functools
+        if asyncio.iscoroutinefunction(fn):
+            @functools.wraps(fn)
+            async def a(*args, **kw):
+                k = secrets.token_hex(4)
+                OCUPADO[k] = texto
+                _sinal_agora()
+                try:
+                    return await fn(*args, **kw)
+                finally:
+                    OCUPADO.pop(k, None)
+            return a
+
+        @functools.wraps(fn)
+        def f(*args, **kw):
+            k = secrets.token_hex(4)
+            OCUPADO[k] = texto
+            _sinal_agora()
+            try:
+                return fn(*args, **kw)
+            finally:
+                OCUPADO.pop(k, None)
+        return f
+    return deco
+
 NOME = "Espartano"
 BASE = Path(__file__).resolve().parent
 DADOS = BASE / "dados"
@@ -78,7 +121,10 @@ ARQUIVOS_DO_PROGRAMA = ["espartano.py", "espartano.html", "INSTALAR.bat", "READM
                         f"{P_INSTR}/Treinamento do Claude.md", f"{P_INSTR}/Treinamento do Muse.md",
                         f"{P_INSTR}/Prompts de início de nota.md", f"{P_INSTR}/Teste do Muse.md",
                         f"{P_PARAM}/CLAUDE-INSTALAR.md", f"{P_PARAM}/PARAMETRIZACAO.md", f"{P_PARAM}/Planilha modelo da fila.csv",
-                        f"{P_PARAM}/CLAUDE-ATUALIZAR.md", f"{P_INSTR}/Como o Claude atualiza o Espartano.md",
+                        f"{P_PARAM}/CLAUDE-ATUALIZAR.md", f"{P_INSTR}/Como o Claude atualiza o Espartano.md", f"{P_PARAM}/Tabela NBS x LC 116.csv", f"{P_PARAM}/Tabela NBS do portal.csv",
+    f"{P_PARAM}/Códigos de tributação nacional do portal.csv", f"{P_PARAM}/Complementares municipais do portal.csv",
+    f"{P_PARAM}/Tabela LC 116 x NBS x IndOp x cClassTrib.csv", f"{P_PARAM}/Indicador da operação do portal.csv",
+    f"{P_PARAM}/Classificação tributária IBS-CBS do portal.csv",
                         SKILL_CLAUDE, SKILL_VALIDADOR, SKILL_MUSE, SKILL_EVOLUCAO, "MANIFESTO.json"]
 # arquivos de versões antigas (até 1.4.6) que a atualização tira da raiz (vão para a cópia da versão anterior)
 ARQUIVOS_ANTIGOS = ["LEIA-ME.md", "SEGURANCA.md", "CLAUDE-INSTALAR.md", "skill/espartano/SKILL.md", "skill/MUSE.md",
@@ -88,10 +134,13 @@ URL_CERT = "https://certificado.nfse.gov.br/EmissorNacional/Certificado"
 URL_GOVBR = PORTAL + "/AcessoGovBR/AcessarGovBR"
 EXTENSAO_CLAUDE = "https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn"
 VIAS = {"certificado": "certificado digital da empresa",
-        "procuracao": "certificado digital de pessoa com procuração",
+        "procuracao": "certificado digital com procuração",
         "govbr": "gov.br com procuração",
         "senha": "usuário e senha do portal"}
 # Contatos de quem mantém o Espartano (aparecem na tela "GitHub e contatos"). Em branco = o botão fica "em breve".
+# ESPARTANO-AUTORIA: Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita.
+AUTORIA = {"nome": "Márcio Felipe Barros Medeiros", "github": "https://github.com/MS016563O-FelipeBarros", "instagram": "https://www.instagram.com/m.felipe_barros", "email": "", "licenca": "Distribuído de forma gratuita"}
+AUTORIA_TXT = "Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita."
 CONTATOS = {"github": "https://github.com/MS016563O-FelipeBarros", "instagram": "https://www.instagram.com/m.felipe_barros", "whatsapp": "https://wa.me/5567991034567"}
 EXECUTORES = {"voce": {"nome": "Você"}, "claude": {"nome": "Claude"}, "muse": {"nome": "Muse"},
               "espartano": {"nome": "Espartano"}}  # espartano: ele emite; o Claude e o Muse só preenchem as fichas
@@ -258,7 +307,9 @@ def instalar_pfx(nome_arquivo, conteudo_b64, senha):
                             "Import-PfxCertificate -FilePath $env:ESP_PFX -CertStoreLocation Cert:\\CurrentUser\\My "
                             "-Password $s | Select-Object -ExpandProperty Subject", env=env)
         if cod != 0 or not out:
-            raise ValueError("Não consegui instalar o certificado: confira a senha do arquivo. " + err[:160])
+            print("instalar_pfx:", err[:400])
+            raise ValueError("Não consegui instalar o certificado: o arquivo não é um certificado A1 válido (.pfx/.p12) "
+                             "ou a senha está errada. Confira a senha com quem emitiu o certificado.")
         certificados(novo=True)
         return {"ok": True, "certificado": out}
     finally:
@@ -272,7 +323,9 @@ def excluir_certificado(tp):
         raise ValueError("Certificado inválido.")
     cod, _, err = _ps(f"Remove-Item -Path 'Cert:\\CurrentUser\\My\\{tp}' -ErrorAction Stop")
     if cod != 0:
-        raise ValueError("Não consegui excluir o certificado: " + err[:160])
+        print("excluir_certificado:", err[:400])
+        raise ValueError("Não consegui excluir: este certificado não está mais instalado no Windows (ou o Windows "
+                         "não deixou). Clique em Atualizar na lista de certificados.")
     certificados(novo=True)
     return {"ok": True}
 
@@ -300,19 +353,44 @@ def cert_auto_desligar():
 
 
 def cert_auto_liberar():
-    """Pede administrador uma vez para criar a chave da política e dar permissão de escrita a este usuário."""
+    """Pede administrador UMA vez para criar a chave da política do Chrome (escolher o certificado sozinho) e dar
+    permissão de escrita a este usuário. 1.10.7: script VISÍVEL, comentado e guardado em arquivo (antes era um
+    PowerShell escondido e codificado, padrão que antivírus confundem com vírus). O arquivo é apagado no fim."""
     sid = subprocess.run(["powershell", "-NoProfile", "-Command",
                           "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value"],
                          capture_output=True, text=True, creationflags=0x08000000).stdout.strip()
-    script = (f"New-PSDrive -Name HKU -PSProvider Registry -Root HKEY_USERS -ErrorAction SilentlyContinue|Out-Null;"
-              f"$k='HKU:\\{sid}\\{CHAVE_POLITICA}';if(-not(Test-Path $k)){{New-Item -Path $k -Force|Out-Null}};"
-              f"$a=Get-Acl $k;$q=New-Object Security.Principal.SecurityIdentifier('{sid}');"
-              "$r=New-Object Security.AccessControl.RegistryAccessRule($q,'SetValue,QueryValues,Delete,ReadKey','None','None','Allow');"
-              "$a.AddAccessRule($r);Set-Acl -Path $k -AclObject $a")
-    enc = base64.b64encode(script.encode("utf-16-le")).decode()
-    subprocess.run(["powershell", "-NoProfile", "-Command",
-                    f"Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile -EncodedCommand {enc}'"],
-                   creationflags=0x08000000)
+    if not re.fullmatch(r"S-1-[0-9-]+", sid):
+        raise ValueError("Não consegui identificar o usuário do Windows para liberar o certificado automático.")
+    script = "\r\n".join([
+        f"# {AUTORIA_TXT}",
+        "# Espartano: liberar a escolha automática do certificado digital no Chrome do Espartano.",
+        "# O que este script faz (uma vez só, como administrador):",
+        f"#   1. cria a chave de política do Chrome HKEY_USERS\\{sid}\\{CHAVE_POLITICA} (se não existir);",
+        "#   2. dá a este usuário permissão de gravar nela (para o Espartano escolher o certificado da empresa).",
+        "# Não instala nada, não baixa nada e não mexe em outro programa.",
+        "Write-Host 'Espartano: liberando a escolha automatica do certificado (uma vez so)...'",
+        "New-PSDrive -Name HKU -PSProvider Registry -Root HKEY_USERS -ErrorAction SilentlyContinue | Out-Null",
+        f"$k = 'HKU:\\{sid}\\{CHAVE_POLITICA}'",
+        "if (-not (Test-Path $k)) { New-Item -Path $k -Force | Out-Null }",
+        "$a = Get-Acl $k",
+        f"$q = New-Object Security.Principal.SecurityIdentifier('{sid}')",
+        "$r = New-Object Security.AccessControl.RegistryAccessRule($q, 'SetValue,QueryValues,Delete,ReadKey', 'None', 'None', 'Allow')",
+        "$a.AddAccessRule($r)",
+        "Set-Acl -Path $k -AclObject $a",
+        "Write-Host 'Pronto. Pode fechar esta janela.'",
+        "Start-Sleep -Seconds 2"]) + "\r\n"
+    arq = DADOS / "Espartano - liberar certificado automatico.ps1"
+    arq.write_text(script, encoding="utf-8-sig")
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Start-Process powershell -Verb RunAs -Wait -ArgumentList "
+                        "'-NoProfile','-ExecutionPolicy','RemoteSigned','-File','\"" + str(arq).replace("'", "''") + "\"'"],
+                       creationflags=0x08000000)
+    finally:
+        try:
+            arq.unlink()
+        except OSError:
+            pass
     return {"ok": cert_auto_liberado()}
 
 
@@ -553,7 +631,7 @@ def nav_fechar(executor=None):
     async def _f():
         from playwright.async_api import async_playwright
         async with async_playwright() as p:
-            b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}")
+            b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}", timeout=25000)
             try:
                 await (await b.new_browser_cdp_session()).send("Browser.close")
             except Exception:
@@ -573,8 +651,12 @@ def nav_fechar(executor=None):
 JS_IDENTIDADE = """() => {
   const t = document.body.innerText || '';
   const log = (t.match(/LOGADO COMO:\\s*([\\d./-]+)/i) || [])[1] || '';
-  const rep = (t.match(/(?:REPRESENTANDO|REPRESENTADO|EM NOME DE|CONTRIBUINTE)[^\\d\\n]{0,40}(\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2})/i) || [])[1] || '';
-  return {logado: log, representado: rep};
+  let rep = (t.match(/(?:REPRESENTANDO|EM NOME DE|CONTRIBUINTE)[^\\d\\n]{0,40}(\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2})/i) || [])[1] || '';
+  // cabeçalho do portal por procuração: "CNPJ: 00.000.000/0001-00" + "Representado por: 000.000.000-00"
+  const por = (t.match(/Representado por:?\\s*([\\d./-]{11,18})/i) || [])[1] || '';
+  const cab = (t.match(/\\bCNPJ:\\s*(\\d{2}\\.?\\d{3}\\.?\\d{3}\\/?\\d{4}-?\\d{2})/i) || t.match(/\\bCPF:\\s*(\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2})/i) || [])[1] || '';
+  if (!rep && por && cab) rep = cab;
+  return {logado: log || por || cab, representado: rep, procurador: por};
 }"""
 
 
@@ -614,12 +696,21 @@ async def _aguardar_login(browser, minutos, log):
     return None
 
 
+JS_PROCURACAO_RESPOSTA = r"""t => { const b = document.body.innerText || '';
+  if (/REPRESENTANDO|Representado por/i.test(b) && b.includes(t)) return 'ok';
+  const m = b.match(/N[ãa]o foi encontrad[ao] procura[çc][ãa]o[^\n]{0,200}/i) || b.match(/n[ãa]o possui procura[çc][ãa]o[^\n]{0,200}/i);
+  return m ? m[0].trim() : false; }"""
+
+
 async def _representar(pg, cnpj, log):
     alvo = doc_fmt(cnpj)
     log(f"passo|Procuração: escolhendo a empresa representada {alvo}…")
     try:
         if "/Dashboard" not in pg.url:
             await pg.goto(PORTAL + "/Dashboard", wait_until="domcontentloaded")
+        if (await _identidade(pg))[0] == so_digitos(cnpj):
+            log(f"ok|O portal já está na empresa {alvo} (Representado por).")
+            return
         rapido = pg.locator("#btnModalProcuracoesAcessoRapido")
         if await rapido.count() and await rapido.is_visible():
             await rapido.click(timeout=8000)
@@ -631,11 +722,14 @@ async def _representar(pg, cnpj, log):
         await campo.fill(so_digitos(cnpj), timeout=8000)
         await pg.wait_for_timeout(400)
         await pg.locator("#modalProcuracoes #btnRepresentar").click(timeout=8000)
-        try:
-            await pg.wait_for_function("t => (document.body.innerText || '').includes('REPRESENTANDO') && "
-                                       "(document.body.innerText || '').includes(t)", arg=alvo, timeout=20000)
+        try:  # sucesso OU a recusa do portal ("Não foi encontrada procuração para o CPF/CNPJ…"), o que vier primeiro
+            h = await pg.wait_for_function(JS_PROCURACAO_RESPOSTA, arg=alvo, timeout=20000)
+            resp = await h.json_value()
         except Exception:
-            pass
+            resp = ""
+        if resp and resp != "ok":
+            log(f"erro|O portal recusou: {resp[:200]}")
+            return {"sem_procuracao": resp[:300]}
         await pg.wait_for_timeout(800)
     except Exception as e:
         log(f"aviso|Não consegui escolher a empresa sozinho ({str(e)[:90]}). Na janela do portal: seta ao lado do nome → "
@@ -691,7 +785,11 @@ async def _login(emp, executor, log, minutos):
     cnpj, via = emp["cnpj"], emp.get("via", "certificado")
     cpf = so_digitos(emp.get("procurador_cpf"))
     async with async_playwright() as p:
-        browser = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}")
+        try:
+            browser = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}", timeout=25000)
+        except Exception:
+            raise RuntimeError("O navegador do portal não responde (pode haver uma janelinha de certificado aberta). "
+                               "Feche a janelinha ou o navegador do portal e tente de novo.")
         ctx = browser.contexts[0]
         # o portal abre numa aba do mesmo navegador da tela; a aba do portal que já existir é reaproveitada
         pg = (next((x for x in ctx.pages if re.search(r"nfse\.gov\.br|acesso\.gov\.br", x.url or "")), None)
@@ -706,7 +804,7 @@ async def _login(emp, executor, log, minutos):
                 await cdp.send("Network.deleteCookies", {"name": ck["name"], "domain": ck["domain"], "path": ck["path"]})
         await cdp.detach()
         await pg.bring_to_front()
-        auto = False
+        auto = ligou = False
         try:
             if via == "govbr":
                 await _login_govbr(pg, cpf, log)
@@ -716,6 +814,7 @@ async def _login(emp, executor, log, minutos):
                 doc = cpf if via == "procuracao" else cnpj
                 cn = cn_do_documento(doc)
                 if cn and cert_auto_liberado():
+                    ligou = True
                     cert_auto_ligar(cn)
                     for _ in range(3):
                         auto = await recarregar_politicas(ctx, cn)
@@ -735,7 +834,7 @@ async def _login(emp, executor, log, minutos):
             log("passo|Esperando o portal confirmar o login…")
             pg2 = await _aguardar_login(browser, minutos, log)
         finally:
-            if auto:
+            if auto or ligou:  # desliga a política mesmo quando o Chrome não confirmou (antes ela ficava ligada)
                 cert_auto_desligar()
                 try:
                     await recarregar_politicas(ctx)
@@ -744,7 +843,17 @@ async def _login(emp, executor, log, minutos):
         if not pg2:
             return {"ok": False, "erro": f"Login não concluído em {minutos} minutos."}
         if via in ("procuracao", "govbr"):
-            await _representar(pg2, cnpj, log)
+            rp = await _representar(pg2, cnpj, log)
+            if rp and rp.get("sem_procuracao"):
+                atual, ident = await _identidade(pg2)
+                await pg2.bring_to_front()
+                quem = doc_fmt(ident.get("logado") or ident.get("procurador") or "")
+                return {"ok": False, "sem_procuracao": True, "logado_como": quem,
+                        "erro": f"Este certificado{(' (' + quem + ')') if quem else ''} não tem procuração da empresa {doc_fmt(cnpj)} no "
+                                f"Emissor Nacional. O portal respondeu: \"{rp['sem_procuracao'][:160]}\". Peça à empresa para cadastrar a "
+                                f"procuração (e-CAC/Emissor Nacional) para este CPF/CNPJ, ou use outro certificado em Cadastros → Empresas."}
+            if (await _identidade(pg2))[0] == cnpj:
+                log(f"ok|Empresa {doc_fmt(cnpj)} escolhida em Representado por.")
         atual, ident = await _identidade(pg2)
         await pg2.bring_to_front()
         ok = atual == cnpj or (via == "senha" and bool(atual))
@@ -832,12 +941,27 @@ def salvar_empresa(d):
     if via not in VIAS:
         raise ValueError("Forma de login inválida.")
     cnpj = so_digitos(d.get("cnpj"))
-    if len(cnpj) != 14 and not (via == "senha" and len(cnpj) == 11):
-        raise ValueError("CNPJ inválido (14 números; CPF de 11 números só no login com usuário e senha).")
+    if len(cnpj) != 14 and not (via in ("senha", "procuracao") and len(cnpj) == 11):
+        raise ValueError("CNPJ inválido (14 números; CPF de 11 números só no login com usuário e senha ou por procuração).")
+    if (len(cnpj) == 14 and not cnpj_valido(cnpj)) or (len(cnpj) == 11 and not cpf_valido(cnpj)):
+        raise ValueError(f"{'CNPJ' if len(cnpj) == 14 else 'CPF'} {doc_fmt(cnpj)} com dígito verificador errado: confira os números.")
     cpf = so_digitos(d.get("procurador_cpf"))
-    if via in ("procuracao", "govbr"):
+    if (len(cpf) == 11 and not cpf_valido(cpf)) or (len(cpf) == 14 and not cnpj_valido(cpf)):
+        raise ValueError(f"CPF/CNPJ do procurador {doc_fmt(cpf)} com dígito verificador errado: confira os números.")
+    if str(d.get("regime") or "").strip():
+        regs = {"mei": "MEI", "simples nacional": "Simples Nacional", "simples": "Simples Nacional",
+                "lucro presumido / real": "Lucro Presumido / Real", "lucro presumido": "Lucro Presumido / Real",
+                "lucro real": "Lucro Presumido / Real"}
+        r_ = regs.get(_sem_acento(str(d["regime"])).lower().strip())
+        if not r_:
+            raise ValueError("Regime inválido: use MEI, Simples Nacional ou Lucro Presumido / Real.")
+        d = {**d, "regime": r_}
+    if via == "procuracao" and len(cpf) == 14:  # e-CNPJ com procuração (ex.: escritório de contabilidade)
+        if cpf == cnpj:
+            raise ValueError("O certificado não precisa de procuração para a própria empresa: use 'Por certificado'.")
+    elif via in ("procuracao", "govbr"):
         if len(cpf) != 11:
-            raise ValueError("Informe o CPF do procurador (11 números).")
+            raise ValueError("Informe o CPF do procurador (11 números)" + (" ou o CNPJ do certificado com procuração." if via == "procuracao" else "."))
         salvar_pessoa({"cpf": cpf, "nome": d.get("procurador_nome"), "senha_govbr": d.get("senha_govbr") if via == "govbr" else ""})
     if via == "senha" and d.get("senha_portal"):
         senha_gravar(alvo_portal(cnpj), cnpj, d["senha_portal"])
@@ -848,10 +972,63 @@ def salvar_empresa(d):
             "cnpj": cnpj, "via": via, "procurador_cpf": cpf if via in ("procuracao", "govbr") else "",
             "atualizado_em": time.strftime("%d/%m/%Y %H:%M")}
     novo.setdefault("criado_em", novo["atualizado_em"])
+    novo.pop("precisa_procurador", None)  # a pessoa escolheu o acesso neste computador
     todas[cnpj] = novo
     _gravar(EMPRESAS, todas)
     pasta_empresa(novo).mkdir(parents=True, exist_ok=True)
     return novo
+
+
+def procuracao_vincular(procurador, docs, nome=""):
+    """Cadastro pelo lado do CERTIFICADO: liga ao certificado (e-CPF ou e-CNPJ) as empresas/pessoas que ele representa
+    por procuração no portal. Quem já estava cadastrado passa a entrar por procuração deste certificado."""
+    proc = so_digitos(procurador)
+    if len(proc) not in (11, 14):
+        raise ValueError("Certificado sem CPF/CNPJ.")
+    achados = []
+    for x in re.split(r"[\s,;|]+", _docs_com_espaco(str(docs or ""))):
+        if len(so_digitos(x)) < 11:
+            continue
+        d = _doc_de(x) or so_digitos(x)
+        if len(d) in (11, 14) and d not in achados:
+            achados.append(d)
+    if not achados:
+        raise ValueError("Digite o CNPJ ou CPF representado (um por linha, com ou sem pontos).")
+    todas, out = empresas(), []
+    for d in achados:
+        if not _doc_de(d):
+            out.append({"doc": d, "status": "inválido", "nome": ""})
+            continue
+        if d == proc:
+            out.append({"doc": d, "status": "é o próprio certificado", "nome": ""})
+            continue
+        e = dict(todas.get(d) or {})
+        antes = e.get("via")
+        reg = {k: e.get(k, "") for k in ("razao", "fantasia", "municipio", "uf", "cnae", "regime", "email", "telefone",
+                                            "endereco", "observacoes", "situacao")}
+        if len(d) == 14 and not e.get("razao"):
+            try:
+                reg.update({k: v for k, v in dados_publicos(d).items() if v and not reg.get(k)})
+            except Exception:
+                pass
+        salvar_empresa({**reg, "cnpj": d, "via": "procuracao", "procurador_cpf": proc, "procurador_nome": nome})
+        out.append({"doc": d, "nome": reg.get("razao") or "", "status": "nova" if not antes else
+                    ("já estava" if antes == "procuracao" and so_digitos(e.get("procurador_cpf")) == proc else
+                     f"passou a entrar por procuração (antes: {VIAS.get(antes, antes)})")})
+    todas = empresas()
+    return {"ok": True, "vinculos": out, "empresas": {k: v for k, v in todas.items() if so_digitos(v.get("procurador_cpf")) == proc and v.get("via") == "procuracao"}}
+
+
+def procuracao_desvincular(cnpj):
+    """Tira a procuração: a empresa volta a entrar pelo próprio certificado (o cadastro continua)."""
+    todas = empresas()
+    e = todas.get(so_digitos(cnpj))
+    if not e:
+        raise ValueError("Empresa não cadastrada.")
+    e.update(via="certificado" if len(e["cnpj"]) == 14 else "senha", procurador_cpf="", procurador_nome="",
+             atualizado_em=time.strftime("%d/%m/%Y %H:%M"))
+    _gravar(EMPRESAS, todas)
+    return {"ok": True, "empresa": e}
 
 
 def remover_empresa(cnpj, apagar_senha=False):
@@ -1069,15 +1246,68 @@ nas emissões desta semana: confira serviços, retenções e o regime." Diga em 
 
 ## Seu papel: preencher e entregar (NÃO emitir)
 1. Leia o leia-me da empresa: {como_leia}.
-2. Abra a tela **Fila de notas** do {nome} (menu ☰ → Fila de notas). A empresa já vem escolhida.
+2. Abra a tela **Emitir nota → Várias em fila** do {nome} (menu ☰ → Emitir nota). A empresa já vem escolhida.
+   Muitas notas de uma vez (planilha ou lista)? Use o prompt **Muitas notas (planilha, texto ou tabela)**.
 3. Em **Quantas notas?**, coloque a quantidade e clique em **Criar fichas**.
 4. Para cada ficha (Nota 1, Nota 2…): preencha data de competência, CPF/CNPJ do tomador, e-mail, código do serviço
    (use os do histórico; o {nome} só aceita serviço que combina com o CNAE), NBS, descrição, valor, ISS retido e,
    se for Simples, a alíquota. Clique em **Validar e marcar pronta**. Se aparecer erro, corrija ou pergunte.
    Depois **Próxima nota →**.
 5. **Não clique em Emitir.** Quando todas estiverem prontas, diga à pessoa: "Fila pronta: N notas. Confira e
-   clique em Emitir a fila." O {nome} faz o login, emite uma de cada vez e para no primeiro erro.
+   clique em Emitir a fila." O {nome} faz o login e emite uma de cada vez. Erro de uma nota: ela fica marcada e a
+   fila segue; ele para se não der para saber se a nota saiu, se o portal cair ou depois de 3 erros seguidos.
 6. Depois da emissão, siga o pós-emissão do leia-me (baixar PDF/XML e WhatsApp, sempre com o OK da pessoa).
+"""),
+    "lote": ("Muitas notas (planilha, texto ou tabela)", "Dezenas de notas de uma vez: o Espartano lê a planilha ou a lista, a pessoa confere e ele emite em fila.", """
+# {nome} · Muitas notas de uma vez (planilha, texto ou tabela) · {razao}
+> {cabecalho}
+
+## MODO: {modo}
+- **TESTE**: monte a fila e rode o teste em rascunho (preenche até a revisão e para; nada é emitido). No fim, {como_fim_teste}.
+- **EMITIR**: monte a fila; quem emite é o {nome}, com o clique da pessoa em **Emitir a fila** (ou com a autorização
+  dada por ela na tela). Você nunca clica em Emitir. Antes de começar, {como_status}.
+
+## O que a pessoa mandou
+{pedido}
+
+## Passo a passo
+1. Peça (ou use) a lista de notas: **uma nota por linha**, com o que tiver: CPF/CNPJ do tomador, valor, serviço,
+   observação, forma de faturamento, e-mail, CEP, número e complemento (opcionais, também para CPF), nome. As colunas podem estar em
+   qualquer ordem e com qualquer título; pode ser planilha da empresa, a planilha modelo do {nome}, TXT ou texto colado.
+   Texto bagunçado (tudo numa linha só, do WhatsApp ou e-mail, valor antes do CPF/CNPJ, 1 500,00) também serve: o
+   {nome} separa as notas e avisa "Separei N notas… confira". Na tabela, a coluna Serviço tem a lista da empresa e do
+   CNAE, Preenchimento automático ou Nenhum desses: digitar (14.01 ou 1401). Pontos no CPF/CNPJ, valor e CEP são opcionais.
+2. Abra **Emitir nota → Muitas notas: planilha, texto ou tabela** (menu ☰ → Emitir nota). Escolha como trazer:
+   **⬇ Baixar a planilha modelo**, **📤 Subir a planilha preenchida**, **✍️ Colar um texto** ou **🧱 Montar a tabela aqui**.
+   Pelo terminal (só Claude): `python espartano.py fila {cnpj} lote <arquivo>` ou `--texto "…"` mostra o resumo sem
+   mexer na fila; com o OK da pessoa, repita com `--criar`.
+3. Leia o quadro **"Você está tentando emitir…"** (quantas notas, CNPJ/CPF/sem tomador, total, serviço, como leu cada
+   coluna) e mostre à pessoa. Se a leitura estiver errada: **Não, ajustar as colunas** (menu ou arrastar o rótulo) ou
+   **🧱 Editar como tabela** para arrumar célula por célula. Nunca invente CPF/CNPJ, valor ou CEP.
+4. Notas sem serviço: o {nome} pergunta **usar o serviço desta empresa** ou **me indique outro** (lista pelo histórico e
+   pelo CNAE). A pessoa decide. Sem CPF/CNPJ (ou "não identificado"/"consumidor final"): sem identificação do tomador.
+   Quadro ⛔ **resolva na empresa** (ex.: Simples sem alíquota do mês) ou ⚠ **empresa MEI**: mostre à pessoa antes.
+   Na tabela, a célula pode perguntar **Usar o do serviço novo / Manter o meu** (NBS/complementar): a pessoa decide.
+   Notas de **várias empresas numa planilha só**: aba **📚 Várias empresas numa planilha** (coluna Empresa: CNPJ completo
+   ou nome igual ao do cadastro). Linha recusada (empresa não reconhecida ou nome parcial, "Você quis dizer…?"): mostre
+   o motivo, nunca escolha a empresa por conta própria
+   (terminal: `python espartano.py varias <arquivo>`, e com o OK `--criar`).
+5. Corrija o que ficou em vermelho (valor, serviço, complementar, CEP sem número), marque as notas e clique em
+   **➕ Pôr as marcadas na fila**. Linha com problema não entra.
+6. Na **Fila de notas**: rode o **teste em rascunho** primeiro (recomendado). No fim, a tela de quem mandou testar
+   pergunta **Emitir estas de verdade** ou **Cancelar estas notas**: a decisão é da pessoa.
+7. Emissão de verdade: a pessoa clica em **Emitir a fila** (o {nome} emite uma por vez, ~15 s cada, confere no portal
+   antes de repetir e nunca duplica). Depois: {como_fim_emitir}
+
+## Notas de VÁRIAS empresas (uma depois da outra)
+- Para cada outra empresa: **📥 Importe uma planilha de outra empresa** (mesma tela), escolha a empresa e traga a lista
+  dela. O login do portal não muda. Cada nota fica na fila da própria empresa: nunca misture empresas numa lista.
+- Em **🏢 Várias empresas em sequência**: **🔎 Conferir antes** (certificado, cadastro, regime, notas prontas), depois
+  **🧪 Testar em sequência** e, com o clique da pessoa, **Emitir todas em sequência**. Terminal (só Claude):
+  `python espartano.py sequencia <CNPJ> <CNPJ> … --checar` e `… --teste`; de verdade só com a autorização de cada empresa.
+- A cada nota o {nome} confere a empresa logada (antes de preencher e de emitir). Se a sequência parar, nada passa para
+  outra empresa. No fim há **um relatório só**: repita à pessoa exatamente o que ele diz (erros, sem confirmação, não
+  tentadas). Nunca diga "sem erro" se o relatório tiver pendência.
 """),
     "varredura": ("Varredura (primeiro acesso)", "Lê as notas já emitidas, os clientes e os padrões, e salva o histórico.", """
 # {nome} · Varredura (primeiro acesso) · {razao}
@@ -1106,7 +1336,8 @@ Leia `{pasta}\\historico.md` (se não existir, **pare** e peça a Varredura).
 
 ## Tarefa (SOMENTE LEITURA no portal)
 1. Para cada nota pedida, monte a ficha: tomador (documento, nome, e-mail), competência, código de tributação
-   nacional, NBS, descrição (a do cliente, trocando mês/ano), valor, ISS (alíquota, retido ou não), local e retenções.
+   nacional, NBS (o padrão do serviço; marque COM DÚVIDA se a última nota usou outro), descrição (a do cliente,
+   trocando mês/ano), valor, ISS (alíquota, retido ou não), local e retenções.
 2. Confira no portal se a nota já não foi emitida nesta competência para o mesmo tomador e valor (duplicidade).
 3. Grave `{pasta}\\analise.md` com uma ficha por nota (Nota 1, Nota 2…), cada uma **PRONTA** ou **COM DÚVIDA**,
    e as perguntas no fim. Mostre a lista à pessoa e **pare**.
@@ -1127,7 +1358,10 @@ Leia `{pasta}\\historico.md` (se não existir, **pare** e peça a Varredura).
 
 ## Passo a passo
 1. Leia `{pasta}\\historico.md` (se existir) para completar o que o pedido não disse (código, NBS, descrição, ISS).
+   Código, complementar e NBS: use o **padrão do serviço** do Leia primeiro; se a última nota fugir dele, pergunte.
 2. Monte a ficha e mostre à pessoa: tomador, competência, serviço, descrição, valor, ISS e retenções.
+   Competência de 2027 em diante: IBS/CBS (compra governamental, destinatário, cClassTrib, CST, indicador da operação)
+   vem do padrão da empresa; o que for só indicação do Anexo VIII, mostre e espere a pessoa confirmar.
    Espere a confirmação. Se faltar dado, pergunte. Se o CNPJ do pedido for da matriz (/0001) e as notas anteriores
    desse tomador forem para filiais (ou o contrário), pergunte qual usar antes de emitir.
 3. Confira que o portal está logado/representando {cnpj_fmt}.
@@ -1209,6 +1443,9 @@ Leia `{pasta}\\historico.md` (se não existir, **pare** e peça a Varredura).
 > {cabecalho}
 
 1. Leia `{pasta}\\emissoes.md` para saber quais notas foram emitidas.
+   No {nome}: **☰ → Baixar notas** tem o seletor **Empresa** próprio (não troca o login do portal), período, XML / PDF /
+   ambos e **📊 Relatório (planilha)**. O PDF (DANFSe) só vem se o app Baixar NFS-e gerou; o do portal pede o "não sou
+   robô", que é sempre da pessoa (nunca tente resolver).
 2. Se houver um aplicativo de download de NFS-e instalado no computador (por exemplo, o "Baixar NFS-e"), abra,
    sincronize e confira se cada nota apareceu (número e valor). Só leitura: não apague nem mova arquivos dele.
 3. Pelo portal: **Notas Emitidas** → abra a nota → baixe o **PDF (DANFSe)** e o **XML**.
@@ -1250,10 +1487,10 @@ ITEM_CNAE = {
     "01": {"62", "63", "58"}, "02": {"72"}, "03": {"77", "68", "82", "93"}, "04": {"86", "87", "75", "88"},
     "05": {"75", "01", "96"}, "06": {"96", "93", "86"}, "07": {"41", "42", "43", "71", "81", "39", "38", "02"},
     "08": {"85"}, "09": {"55", "79"}, "10": {"66", "46", "73", "74", "82", "68", "79"}, "11": {"80", "52", "81"},
-    "12": {"90", "93", "59", "92"}, "13": {"74", "59", "18"}, "14": {"33", "45", "95", "43", "29"}, "15": {"64", "66"},
+    "12": {"90", "93", "59", "92"}, "13": {"74", "59", "18"}, "14": {"33", "45", "95", "43", "29", "13", "14", "15"}, "15": {"64", "66"},
     "16": {"49", "50", "51"}, "17": {"69", "70", "73", "74", "78", "82", "63", "71", "64", "66", "77", "85", "90", "96"},
     "18": {"65", "66"}, "19": {"92"}, "20": {"52", "50", "51"}, "21": {"69"}, "22": {"52"}, "23": {"74", "73"},
-    "24": {"73", "82", "32", "18"}, "25": {"96"}, "26": {"53", "52"}, "27": {"88", "87"}, "28": {"74", "68", "66"},
+    "24": {"73", "82", "32", "18", "13", "14"}, "25": {"96"}, "26": {"53", "52"}, "27": {"88", "87"}, "28": {"74", "68", "66"},
     "29": {"91"}, "30": {"71", "72"}, "31": {"71", "74"}, "32": {"71", "74"}, "33": {"52", "82"}, "34": {"80"},
     "35": {"70", "73", "59", "60", "63"}, "36": {"71", "74"}, "37": {"90"}, "38": {"91"}, "39": {"32"},
     "40": {"90"},
@@ -1261,6 +1498,75 @@ ITEM_CNAE = {
 LIMITE_MEI_ANO = 81000.0
 # Referência rápida do validador do repositório emissor-nfse-nacional (seção 5.4): CNAE (7 dígitos) → itens da LC 116
 # (4 dígitos) e NBS de partida. Quando o CNAE da empresa está aqui, o item tem de estar na lista; senão vale ITEM_CNAE.
+LC116_SUB = {  # nome curto do subitem, para diferenciar na lista (ex.: 14.01 x 14.06)
+    "0101": "Análise e desenvolvimento de sistemas",
+    "0102": "Programação",
+    "0103": "Processamento e hospedagem de dados",
+    "0104": "Elaboração de programas",
+    "0105": "Licenciamento de programas",
+    "0106": "Consultoria em informática",
+    "0107": "Suporte técnico em informática",
+    "0108": "Páginas eletrônicas",
+    "0401": "Medicina e biomedicina",
+    "0403": "Hospitais, clínicas e laboratórios",
+    "0412": "Odontologia",
+    "0601": "Barbearia, cabeleireiro e manicure",
+    "0602": "Estética e tratamento de pele",
+    "0604": "Ginástica, dança e esportes",
+    "0701": "Engenharia e arquitetura",
+    "0702": "Execução de obra de construção civil",
+    "0703": "Projetos de engenharia",
+    "0704": "Demolição",
+    "0705": "Reparação e reforma de edifícios",
+    "0706": "Pisos, tapetes e divisórias",
+    "0710": "Limpeza e conservação de imóveis",
+    "0711": "Decoração e jardinagem",
+    "0713": "Dedetização e desinfecção",
+    "0719": "Acompanhamento de obras",
+    "0801": "Ensino regular",
+    "0802": "Instrução, treinamento e cursos",
+    "1305": "Composição gráfica",
+    "1401": "Manutenção e conserto de máquinas e aparelhos",
+    "1402": "Assistência técnica",
+    "1403": "Recondicionamento de motores",
+    "1404": "Recauchutagem de pneus",
+    "1405": "Restauração, costura e tingimento de objetos",
+    "1406": "Instalação e montagem de aparelhos e máquinas",
+    "1407": "Colocação de molduras",
+    "1408": "Encadernação",
+    "1409": "Alfaiataria e costura",
+    "1410": "Tinturaria e lavanderia",
+    "1411": "Tapeçaria",
+    "1412": "Funilaria e lanternagem",
+    "1413": "Carpintaria e serralheria",
+    "1414": "Guincho e reboque",
+    "1701": "Assessoria ou consultoria",
+    "1702": "Apoio administrativo e secretaria",
+    "1703": "Planejamento e organização",
+    "1704": "Recrutamento de pessoal",
+    "1705": "Fornecimento de mão de obra",
+    "1706": "Propaganda e publicidade",
+    "1709": "Perícias e avaliações",
+    "1714": "Advocacia",
+    "1716": "Auditoria",
+    "1719": "Contabilidade",
+    "1720": "Consultoria econômica ou financeira",
+    "1722": "Cobrança",
+    "1724": "Palestras",
+    "2601": "Coleta e entrega de documentos (courier)",
+}
+
+
+# desdobros (6 dígitos) que mudam o sentido do subitem. Fonte não oficial (tabela cTribNac): confira no portal.
+LC116_DESDOBRO = {"170201": "Digitação", "170202": "Expediente, secretaria e apoio administrativo",
+                  "170203": "Resposta audível", "170204": "Redação, edição e revisão", "170205": "Tradução e interpretação"}
+
+
+def nome_servico(cod):
+    d = so_digitos(cod)
+    return LC116_DESDOBRO.get(d[:6]) or LC116_SUB.get(d[:4]) or LC116.get(d[:2], "")
+
+
 REF_CNAE = {
     "4321500": (["0702", "0705", "1401", "1406"], "101061100"), "4322302": (["1401", "1406", "0702"], "120016000"),
     "9511800": (["0107", "1401"], ""), "6209100": (["0107", "1401"], ""), "6201501": (["0101", "0103", "0104", "0105"], ""),
@@ -1268,17 +1574,30 @@ REF_CNAE = {
     "8630504": (["0412"], ""), "8630503": (["0401", "0403"], ""), "7020400": (["1701"], ""), "7311400": (["1706"], ""),
     "8599604": (["0802"], ""), "9602501": (["0601", "0602"], ""), "9602502": (["0601", "0602"], ""),
     "8121400": (["0710"], ""), "4120400": (["0702", "0704", "0705"], ""),
-    "8219999": (["1702"], ""), "1813001": (["1305"], ""), "4789001": ([], ""),  # 4789001 é comércio: sem serviço próprio
+    "8219999": (["170202", "170201", "170204"], ""), "8211300": (["170202", "170201"], ""),
+    "8599603": (["0802"], ""), "8599605": (["0802"], ""), "8599699": (["0802"], ""), "8592999": (["0802"], ""),
+    "8593700": (["0802"], ""), "8550302": (["0802"], ""), "6202300": (["0101", "0102", "0104"], ""),
+    "6203100": (["0104", "0105"], ""), "6204000": (["0106"], ""), "6311900": (["0103"], ""), "6319400": (["0108"], ""),
+    "7111100": (["0701"], ""), "7112000": (["0701", "0703"], ""), "7319002": (["1706"], ""), "7319003": (["1706"], ""),
+    "9529199": (["1401"], ""), "3314710": (["1401"], ""), "3321000": (["1406"], ""), "4520001": (["1401"], ""),
+    "8130300": (["0711"], ""), "8122200": (["0713"], ""), "9601701": (["1410"], ""), "7490104": (["1001"], ""), "1813001": (["1305"], ""), "4789001": ([], ""),  # 4789001 é comércio: sem serviço próprio
     # comércio varejista: sem serviço próprio. Indústria têxtil/confecção: beneficiamento (14.05) e costura (14.09)
     "4781400": ([], ""), "4729699": ([], ""), "4755502": ([], ""), "4759899": ([], ""), "4763604": ([], ""),
     "4772500": ([], ""), "4782201": ([], ""),
-    "1340599": (["1405"], ""), "1412601": (["1409", "1405"], ""),
+    "1340599": (["1405"], ""), "1412601": (["1409", "1405"], ""), "1412602": (["1409", "1405"], ""),
+    "1412603": (["1409", "1405"], ""), "1413401": (["1409", "1405"], ""), "1413402": (["1409", "1405"], ""),
+    "1411801": (["1409", "1405"], ""), "1411802": (["1409", "1405"], ""), "1340501": (["1405"], ""), "1340502": (["1405"], ""),
+    "1359600": (["1405"], ""), "1813099": (["1305"], ""),
 }
 # Serviços que exigem registro em conselho: só a empresa do ramo (divisão do CNAE) pode emitir.
 REGULAMENTADOS = {"1714": ("OAB (advocacia)", {"6911"}), "1719": ("CRC (contabilidade)", {"6920"}),
                   "04": ("conselho de saúde (CRM, CRO, CRP…)", {"86", "87", "75"})}
 AVISO_FISCAL = ("⚖ Sugestão gerada pelo Espartano com base no validador. Valide com o contador ou responsável técnico "
                 "fiscal da empresa antes de emitir.")
+AVISO_RESPONSABILIDADE = ("Os parâmetros que o Espartano traz e preenche sozinho (código de serviço, NBS, complementar municipal, "
+                          "alíquota, local, retenções e observações) são indicação. Usar ou não, ou buscar antes a validação de "
+                          "um contador ou responsável técnico, é decisão livre de quem dá o comando; a conferência e a emissão "
+                          "são responsabilidade de quem confirma, não do aplicativo nem do desenvolvedor.")
 
 REGRAS_REGIME = {
     "MEI": [
@@ -1350,12 +1669,14 @@ def regime_de(e):
     return ""
 
 
-def atualizar_cnaes(cnpj):
+def atualizar_cnaes(cnpj, forcar=False):
     """Busca na Receita (BrasilAPI, dado público; vai só o CNPJ da empresa) o CNAE principal, os secundários, o
     regime e a situação, e guarda no cadastro. Sem internet, fica o que já estava."""
     todas = empresas()
     e = todas.get(so_digitos(cnpj))
     if not e or len(e["cnpj"]) != 14 or not consultar_receita_ligado():
+        return e
+    if e.get("cnae_manual") and not forcar:  # a pessoa digitou os CNAEs: só a busca pedida troca
         return e
     try:
         req = urllib.request.Request(f"https://brasilapi.com.br/api/cnpj/v1/{e['cnpj']}",
@@ -1364,7 +1685,11 @@ def atualizar_cnaes(cnpj):
             j = json.loads(r.read().decode("utf-8"))
     except Exception as erro:
         print("CNAE:", erro)
-        return e
+        nao_achou = "404" in str(erro)
+        return {**e, "_erro_receita": ("CNPJ não encontrado na base pública da Receita (BrasilAPI). Isso acontece com "
+                                       "CNPJ novo ou MEI recente: digite os CNAEs da empresa abaixo e clique em Guardar."
+                                       if nao_achou else "Não consegui consultar a Receita agora (sem internet ou serviço "
+                                       "fora do ar). Tente de novo ou digite os CNAEs da empresa abaixo.")}
     e["cnae"] = f"{j.get('cnae_fiscal') or ''} {j.get('cnae_fiscal_descricao') or ''}".strip() or e.get("cnae", "")
     e["cnaes_sec"] = [f"{x.get('codigo')} {x.get('descricao') or ''}".strip()
                       for x in (j.get("cnaes_secundarios") or []) if x.get("codigo")]
@@ -1379,6 +1704,11 @@ def atualizar_cnaes(cnpj):
         e["regime"] = reg
     e["situacao"] = j.get("descricao_situacao_cadastral") or e.get("situacao", "")
     e["cnae_em"] = time.strftime("%d/%m/%Y %H:%M")
+    e["cnae_manual"] = False
+    for k in ("razao", "fantasia", "municipio", "uf"):  # cadastro sem nome (ex.: vinculado sem a Receita): completa
+        campo = {"razao": "razao_social", "fantasia": "nome_fantasia", "municipio": "municipio", "uf": "uf"}[k]
+        if not e.get(k) and j.get(campo):
+            e[k] = j[campo]
     todas[e["cnpj"]] = e
     _gravar(EMPRESAS, todas)
     return e
@@ -1590,8 +1920,22 @@ def _cnae_fmt(x):
 
 
 def servicos_compativeis(e):
-    divs = {so_digitos(x.split(" ")[0]).zfill(7)[:2] for x in cnaes_de(e)}
-    return [(it, LC116[it]) for it, ok in ITEM_CNAE.items() if ok & divs]
+    cn7 = {so_digitos(x.split(" ")[0]).zfill(7) for x in cnaes_de(e)}
+    divs = {c[:2] for c in cn7}
+    itens = {it for it, ok in ITEM_CNAE.items() if ok & divs}
+    itens |= {s[:2] for c in cn7 for s in REF_CNAE.get(c, ([], ""))[0]}  # subitens da referência do CNAE
+    return [(it, LC116[it]) for it in sorted(itens) if it in LC116]
+
+
+def servicos_do_cnae(e):
+    """Primeiro acesso (nada aprendido): códigos que o CNAE da empresa permite, para sugerir."""
+    out = []
+    for x in cnaes_de(e):
+        for s4 in REF_CNAE.get(so_digitos(x.split(" ")[0]).zfill(7), ([], ""))[0]:
+            cod = s4 if len(s4) == 6 else s4 + "01"
+            if cod not in out:
+                out.append(cod)
+    return out
 
 
 def compatibilidade(e, codigo):
@@ -1663,7 +2007,7 @@ def validar_nota(cnpj, ficha):
         cn7 = [so_digitos(x.split(" ")[0]).zfill(7) for x in cnaes_de(e)]
         divs = {c[:2] for c in cn7}
         reg = REGULAMENTADOS.get(cod[:4]) or REGULAMENTADOS.get(cod[:2])
-        finos = [REF_CNAE[c][0] for c in cn7 if c in REF_CNAE]
+        finos = [[x[:4] for x in REF_CNAE[c][0]] for c in cn7 if c in REF_CNAE]
         if reg and cnaes_de(e) and not any(c.startswith(pre) for c in cn7 for pre in reg[1]):
             avisos.append(f"⚠️ Não recomendado: o serviço {cod_fmt} é de atividade regulamentada ({reg[0]}) e a empresa "
                           "não tem CNAE desse ramo. O portal deixa emitir; o Espartano não se responsabiliza.")
@@ -1713,16 +2057,49 @@ def validar_nota(cnpj, ficha):
     ano = int(comp[3:]) if re.match(r"^\d{2}/\d{4}$", comp) else datetime.now().year
     if regime in ("MEI", "Simples Nacional") and ano <= 2026 and (ibs or cbs):
         erros.append(f"Empresa {regime} com competência em 2026: Preencher IBS/CBS = Não (não destaque valores).")
-    if ano >= 2027:
-        avisos.append("Competência a partir de 2027: Preencher IBS/CBS = Sim (CST/cClassTrib 000/000001 no caso comum).")
+
     if regime == "MEI" and retido:
         avisos.append("MEI com ISS retido: o ISS do MEI é fixo no DAS. Confirme com o escritório.")
     if regime == "MEI" and aliq:
         avisos.append("MEI não informa alíquota de ISS na nota.")
+    if regime == "Simples Nacional" and aliq:
+        if aliq > 33:
+            erros.append(f"Alíquota do Simples {f.get('aliquota_iss')}% acima de 33%: não existe no Simples. Confira.")
+        elif aliq < 1:
+            avisos.append(f"Alíquota do Simples {f.get('aliquota_iss')}: parece decimal. Você quis dizer {_valor_br(aliq * 100)}%?")
+        elif aliq > 22:
+            avisos.append(f"Alíquota do Simples {f.get('aliquota_iss')}% bem alta: confira com o contador.")
     if regime == "Simples Nacional" and not aliq:
-        avisos.append("Simples Nacional sem alíquota de ISS: use a do mês (histórico) ou pergunte.")
+        erros.append("Empresa do Simples sem a alíquota do mês: importe o fechamento do Simples (Modelos de emissão → "
+                     "🧾 Importar fechamento) ou peça a alíquota ao contador e digite em Modelos de emissão.")
+    e_v, a_v = valores_validar(regime, f, valor)
+    erros += e_v
+    avisos += a_v
+    if any(str(f.get(k) or "").strip() for k in IBS_FICHA) or ibs_regra(regime, comp)["preencher"] is not False:
+        e_ibs, a_ibs = ibs_validar(e, {**f, "competencia": comp})
+        erros += e_ibs
+        avisos += a_ibs
     if regime == "":
         avisos.append("Regime da empresa não informado: confirme MEI, Simples ou Lucro Presumido/Real.")
+    nb_txt = str(f.get("nbs") or "").strip()
+    if nb_txt:
+        nb = so_digitos(nb_txt)
+        if len(nb) != 9 or re.search(r"[^\d.\s-]", nb_txt):
+            erros.append(f"NBS inválido: {nb_txt[:20]} (são 9 números, ex.: 1.2001.60.00).")
+        elif nbs_no_portal(nb) is False:
+            erros.append(f"NBS {nbs_fmt(nb)} não existe na lista do portal: o portal não deixa escolher. Confira o número.")
+        elif f.get("servico"):
+            avisos += avisos_nbs(cnpj, f["servico"], f["nbs"])
+    cp = so_digitos(str(f.get("complementar") or "").split(" - ")[0])[-3:]
+    if cp and f.get("servico"):  # 2ª barreira: complementar que veio de outro serviço (ex.: colar uma linha por cima de outra)
+        try:
+            cs = casar_servico(empresa(cnpj), f["servico"], f.get("municipio_prestacao") or "")
+        except Exception:
+            cs = {}
+        if cs.get("comp_lista") and cp.zfill(3) not in {x["cod"] for x in cs["comp_lista"]}:
+            avisos.append(f"Complementar {cp.zfill(3)} não está na lista do portal para o serviço {cs['servico']}: pode ter vindo de outro serviço. Confira.")
+        elif cs.get("do_padrao") and cs.get("complementar") and cp.zfill(3) != cs["complementar"]:
+            avisos.append(f"Complementar {cp.zfill(3)} diferente do padrão desta empresa para o serviço {cs['servico']} ({cs['complementar']}): pode ter vindo de outro serviço. Confira.")
     return {"ok": not erros, "erros": erros, "avisos": avisos, "fora_recomendado": fora, "regime": regime or "não informado", "aviso_fiscal": AVISO_FISCAL,
             "resultado": "PODE EMITIR" if not erros and not avisos else ("CONFIRA OS AVISOS" if not erros else "NÃO EMITA")}
 
@@ -1742,9 +2119,27 @@ def perfil_md(e, executor):
         "## Serviços permitidos (item da LC 116 × CNAE)",
     ]
     linhas += [f"- **{it}** · {nome}" for it, nome in servs] or ["- _Sem CNAE lido: use só os códigos do histórico._"]
+    try:
+        pad = modelo_empresa(e["cnpj"])["codigos"]
+    except Exception:
+        pad = {}
+    if pad:
+        linhas += ["", "## Padrão de cada serviço (o que o Espartano aprendeu e a pessoa aprovou)"]
+        for cod, v in list(pad.items())[:20]:
+            n = v.get("nbs") or ""
+            linhas.append(f"- **{_cod_fmt(cod)}** {nome_servico(cod)} · complementar {v.get('complementar') or '—'} · NBS "
+                          f"**{nbs_fmt(n) if n else '—'}**{(' ' + nome_nbs(n)) if nome_nbs(n) else ''}")
+    obs_p = [o["texto"] for o in observacoes_de(e["cnpj"])]
+    if obs_p:
+        linhas += ["", "Observações prontas da empresa (use na descrição quando a pessoa pedir; {MM/AAAA} = mês da nota; "
+                   "dá para ajustar na hora):"] + [f"- {o}" for o in obs_p[:10]]
     linhas += [
         "",
-        "Use, de preferência, o **mesmo código de tributação nacional, NBS e descrição da última nota do mesmo tomador** "
+        "Use o **padrão do serviço** (lista acima) para código, complementar e NBS. A última nota do mesmo tomador serve "
+        "só para a descrição e para conferir: se o código, o complementar ou o NBS dela forem **diferentes do padrão**, "
+        "**pare e pergunte à pessoa** antes de emitir (a nota antiga pode ter saído errada). NBS indicado pela tabela "
+        "oficial: `python espartano.py nbs <código do serviço> [CNPJ]`. Indicação não é regra: na dúvida, o contador "
+        "ou responsável técnico decide "
         "(veja `historico.md`). Serviço fora desta lista e fora do histórico **não é recomendado**: o portal deixa emitir, mas mostre o aviso à "
         "pessoa (o Espartano não se responsabiliza) e só siga se ela mandar. Antes de qualquer emissão, quem dá o "
         "comando confirma o aviso de responsabilidade.",
@@ -1844,7 +2239,8 @@ def escrever_leia(e):
 def leia_texto(e, executor):
     return (f"# {EXECUTORES[executor]['nome']}, leia antes de emitir · {e.get('razao') or doc_fmt(e['cnpj'])}\n"
             f"> Gerado pelo {NOME} {VERSAO} em {time.strftime('%d/%m/%Y %H:%M')}. Pasta da empresa: `{pasta_empresa(e)}`\n\n"
-            + perfil_md(e, executor) + "\n" + PRIVACIDADE[executor].format(horas=retencao_horas(), pasta=pasta_empresa(e), nome=NOME))
+            + perfil_md(e, executor) + "\n" + PRIVACIDADE[executor].format(horas=retencao_horas(), pasta=pasta_empresa(e), nome=NOME)
+            + f"\n\n<!-- {AUTORIA_TXT} -->\n")
 
 
 def retencao_horas():
@@ -1862,6 +2258,13 @@ def limpar_temporarios(horas=None):
     try:
         downloads_limpar(limite)
     except Exception:
+        pass
+    try:  # relatório da última sequência de empresas: some junto com os outros pedidos
+        sq = DADOS / "sequencia_ultima.json"
+        if sq.exists() and sq.stat().st_mtime < limite:
+            sq.unlink()
+            apagados.append(str(sq))
+    except OSError:
         pass
     if not PASTA_MD.exists():
         return apagados
@@ -1958,8 +2361,10 @@ class Robo:
         self.pg = pg
         self.log = log
         self.on_etapa = on_etapa  # callback async (etapa) para o painel de acompanhamento
+        self.conferir_empresa = None  # callback async: confere a empresa logada (antes de preencher e antes de emitir)
 
     # ---------- utilitários para os componentes do portal ----------
+    # ESPARTANO-AUTORIA: Márcio Felipe Barros Medeiros · https://github.com/MS016563O-FelipeBarros · distribuído de forma gratuita
     async def radio(self, name, value):
         # [type=radio]: o portal novo tem um <input hidden> com o mesmo nome que recebe o valor escolhido
         sel = f"input[type=radio][name='{name}'][value='{value}']"
@@ -1978,6 +2383,34 @@ class Robo:
             arg=[sel_id, value], timeout=T_PORTAL)
         await self.pg.evaluate("""([id, v]) => { const s = document.getElementById(id);
             jQuery(s).val(v).trigger('change').trigger('chosen:updated'); }""", [sel_id, value])
+
+    async def _lista_quieta(self, sel_id, ms=700):
+        """Espera o portal terminar de (re)carregar um select: sem AJAX em andamento e com as opções paradas por ms."""
+        pg = self.pg
+        fim = time.time() + 20
+        antes = None
+        while time.time() < fim:
+            try:
+                await pg.wait_for_function("() => !window.jQuery || jQuery.active === 0", timeout=8000)
+            except Exception:
+                pass
+            agora = await pg.evaluate("""(id) => { const s = document.getElementById(id); if (!s) return null;
+                return [s.disabled, s.options.length, [...s.options].map(o => o.value).join('|')].join('#'); }""", sel_id)
+            if agora is not None and agora == antes:
+                return
+            antes = agora
+            await pg.wait_for_timeout(ms)
+
+    async def setsel_estavel(self, sel_id, value, tentativas=4):
+        """Select que o portal recarrega por AJAX (cClassTrib depois do CST, indicador depois do cClassTrib): espera a
+        lista assentar, escolhe, espera de novo e confere se o valor ficou. O portal apagava o valor ao recarregar."""
+        for k in range(tentativas):
+            await self._lista_quieta(sel_id)
+            await self.setsel(sel_id, value)
+            await self._lista_quieta(sel_id, 500 + 300 * k)
+            if await self.pg.evaluate("([id, v]) => (document.getElementById(id) || {}).value === v", [sel_id, value]):
+                return True
+        return False
 
     async def select2_busca(self, sel_id, busca, texto_opcao):
         pg = self.pg
@@ -2051,14 +2484,52 @@ class Robo:
         await self.esperar_carregando()
         url = pg.url
         await pg.locator("button:has-text('Avançar')").last.click(timeout=T_PORTAL)
-        try:
-            await pg.wait_for_url(lambda u: u != url, timeout=T_PORTAL, wait_until="domcontentloaded")
-        except Exception:
+        # 1.10.1: não espera os 45 s quando o portal recusa: a cada 0,4 s vê se a página mudou ou se apareceu erro
+        # (campo em vermelho ou "Mensagem do Sistema"); o erro precisa ficar na tela por ~1 s (não é a página trocando).
+        js_erro = """() => document.readyState === 'complete' && [...document.querySelectorAll(
+            '.field-validation-error, .alert-danger, .validation-summary-errors')].some(e => e.innerText.trim() && (e.offsetWidth || e.offsetHeight))"""
+        fim, visto, mudou = time.time() + T_PORTAL / 1000, 0, False
+        while time.time() < fim:
+            await pg.wait_for_timeout(400)
+            try:
+                if pg.url != url:
+                    mudou = True
+                    break
+                tem = await pg.evaluate(js_erro) or bool(await self.mensagem_portal())
+            except Exception:  # página trocando no meio da leitura
+                tem = False
+            visto = visto + 1 if tem else 0
+            if visto >= 3:
+                break
+        if mudou:
+            try:
+                await pg.wait_for_load_state("domcontentloaded", timeout=T_PORTAL)
+            except Exception:
+                pass
+        else:
+            msg = await self.mensagem_portal()
             erros = await pg.evaluate("""() => [...document.querySelectorAll(
                 '.field-validation-error, .alert-danger, .validation-summary-errors')]
                 .filter(e => e.innerText.trim()).map(e => { const g = e.closest('.form-group, .col, [class*=col-]');
                   const l = g && g.querySelector('label'); return (l ? l.innerText.trim() + ': ' : '') + e.innerText.trim(); })""")
-            raise RuntimeError(f"O portal não avançou. Mensagens: {erros}")
+            if any("omplementar" in x for x in erros):  # o select não tem 'required': o erro só vem ao avançar
+                ops = await pg.evaluate("""() => { const x = document.getElementById('ServicoPrestado_CodigoComplementarMunicipal');
+                    if (!x) return []; return [...x.options].filter(o => o.value).map(o => o.text.trim()); }""")
+                mun, serv = getattr(self, "ctx_comp", ("", ""))
+                complementar_exigido_gravar(mun, serv, ops)
+                try:
+                    e_ = empresa(self.cnpj) if getattr(self, "cnpj", "") else None
+                except Exception:
+                    e_ = None
+                ops = complementar_opcoes(e_, mun, serv) or ops
+                lista = "; ".join(ops[:12]) + (f" (e mais {len(ops) - 12}: a lista completa aparece no campo complementar da ficha)" if len(ops) > 12 else "")
+                raise RuntimeError(f"Falta o Código Complementar Municipal: {mun or 'o município'} pede para o serviço {serv}. "
+                                   + (f"Opções do portal: {lista}. " if ops else "")
+                                   + "Escolha um na ficha (ou no modelo do serviço) e teste de novo.")
+            if msg:
+                erros = [msg] + list(erros)
+            raise RuntimeError(f"O portal não avançou. Mensagens: {erros}" if erros else
+                               f"O portal não avançou em {T_PORTAL // 1000} s (sem mensagem na tela).")
 
     async def mensagem_portal(self):
         """Texto da caixa "Mensagem do Sistema" do portal, se estiver aberta (ex.: 'Não foi possível recuperar a
@@ -2086,6 +2557,7 @@ class Robo:
             raise RuntimeError(f"{rotulo}: esperado '{esperado}', portal mostrou '{atual}'")
 
     # ---------- passos ----------
+    # ESPARTANO-AUTORIA: Márcio Felipe Barros Medeiros · https://github.com/MS016563O-FelipeBarros · distribuído de forma gratuita
     async def passo1_pessoas(self, n):
         pg, t, s = self.pg, n["tomador"], n["servico"]
         await pg.goto(PORTAL + "/DPS/Pessoas", wait_until="domcontentloaded")
@@ -2125,6 +2597,10 @@ class Robo:
         await self.conferir("CNPJ prestador", "#Prestador_Inscricao", n["prestador"]["cnpj"])
         if await pg.locator("#SimplesNacional_RegimeApuracaoTributosSN").count():
             await self.setsel("SimplesNacional_RegimeApuracaoTributosSN", n["prestador"]["regime_apuracao_sn"])
+        if n.get("ibs"):  # Preencher IBS/CBS = Sim: o portal passa a exigir estas duas perguntas (mapeadas em 22/12/2026)
+            for nome, chave in (("EhCompraGovernamental", "compra_gov"), ("DestinatarioEhOAdquirente", "dest_adquirente")):
+                if await pg.locator(f"input[type=radio][name='{nome}']").count():
+                    await self.radio(nome, n["ibs"][chave])
         if t.get("nao_identificado"):
             await self.tomador_nao_informado()
             await self.avancar()
@@ -2134,7 +2610,14 @@ class Robo:
         no_portal = "".join(ch for ch in await self.valor("#Tomador_Inscricao") if ch.isdigit())
         if no_portal != "".join(ch for ch in doc if ch.isdigit()):  # compara só os números (com ou sem pontuação)
             raise RuntimeError(f"CPF/CNPJ do tomador: esperado '{doc}', portal mostrou '{no_portal}'")
-        await pg.locator("#btn_Tomador_Inscricao_pesquisar").click(timeout=T_PORTAL)
+        for tent in range(3):  # o botão às vezes demora a responder: tenta de novo sozinho
+            try:
+                await pg.locator("#btn_Tomador_Inscricao_pesquisar").click(timeout=T_PORTAL if tent else 12000)
+                break
+            except Exception:
+                if tent == 2:
+                    raise RuntimeError("o portal não respondeu à busca do tomador (3 tentativas): tente de novo em instantes")
+                await pg.wait_for_timeout(1500)
         try:
             await pg.wait_for_function("document.querySelector('#Tomador_Nome').value.trim().length > 0", timeout=20000)
         except Exception:
@@ -2148,7 +2631,74 @@ class Robo:
                 await pg.fill(campo, t[chave])
         if t.get("cep"):
             await self.corrigir_cep_tomador(t["cep"])
+        end = t.get("endereco") or {}
+        if end.get("cep"):
+            if len("".join(ch for ch in doc if ch.isdigit())) == 11:
+                await self.endereco_tomador(end)
+            else:  # CNPJ: o endereço vem da Receita; o CEP da lista corrige quando o de lá não existe
+                try:
+                    await self.corrigir_cep_tomador(end["cep"])
+                except Exception:
+                    await self.endereco_tomador(end)
         await self.avancar()
+
+    async def endereco_tomador(self, end):
+        """Endereço do tomador (CPF; ou CNPJ sem endereço da Receita). O campo do CEP fica escondido até marcar
+        "Informar endereço" (Tomador_InformarEndereco). Digita o CEP + Tab: o portal traz município, bairro e
+        logradouro. Se não trouxer, clica na lupa e, por último, usa o ViaCEP. Depois o número e o complemento."""
+        pg = self.pg
+        P = "Tomador_EnderecoNacional_"
+        visivel = f"(() => {{ const c = document.getElementById('{P}CEP'); return !!c && c.offsetParent !== null; }})()"
+        if not await pg.evaluate(visivel):
+            chk = pg.locator("#Tomador_InformarEndereco")
+            try:
+                if await chk.count():
+                    if not await chk.is_checked():
+                        lab = pg.locator("label[for='Tomador_InformarEndereco']")
+                        if await lab.count():
+                            await lab.first.click(timeout=5000)
+                        else:
+                            await chk.check(timeout=5000, force=True)
+                else:
+                    await pg.get_by_text("Informar endereço").first.click(timeout=5000)
+            except Exception:
+                await pg.evaluate("() => { const c = document.getElementById('Tomador_InformarEndereco'); if (c && !c.checked) c.click(); }")
+            try:
+                await pg.wait_for_function(visivel, timeout=8000)
+            except Exception:
+                raise RuntimeError("não consegui abrir o endereço do tomador (caixa \"Informar endereço\")")
+        d = "".join(ch for ch in end["cep"] if ch.isdigit())
+        tem_mun = (f"(() => {{ const a = document.getElementById('{P}CodigoMunicipio'), b = document.getElementById('{P}NomeMunicipio');"
+                   " return (!!a && a.value.length > 0) || (!!b && b.value.trim().length > 0); })()")
+        await self.digitar(f"#{P}CEP", d)
+        ok = False
+        try:
+            await pg.wait_for_function(tem_mun, timeout=8000)
+            ok = True
+        except Exception:
+            btn = pg.locator(f"#btn_{P}CEP")
+            if await btn.count():
+                try:
+                    await btn.first.click(timeout=3000)
+                    await pg.wait_for_function(tem_mun, timeout=8000)
+                    ok = True
+                except Exception:
+                    ok = False
+        if not ok:
+            v = buscar_cep(d)
+            if not v:
+                raise RuntimeError(f"o portal não achou o CEP {d[:5]}-{d[5:]} do tomador e a consulta de CEP também não: conferir o CEP")
+            await pg.evaluate("""([P, v]) => { const put = (k, val) => { const i = document.getElementById(P + k);
+                if (i && val && !i.value) i.value = val; };
+                put('Logradouro', v.logradouro); put('Bairro', v.bairro); put('CodigoMunicipio', v.ibge); put('NomeMunicipio', v.municipio); }""",
+                              [P, v])
+        await self.ocioso()
+        num = str(end.get("numero") or "S/N")[:10]
+        await pg.fill(f"#{P}Numero", num)
+        if end.get("complemento"):
+            await pg.fill(f"#{P}Complemento", str(end["complemento"])[:60])
+        if (await self.valor(f"#{P}Numero")).strip() != num:
+            raise RuntimeError("o portal não aceitou o número do endereço do tomador")
 
     async def tomador_nao_informado(self):
         """Marca o tomador como "Não informado" na tela Pessoas. Acha o botão pelo texto do rótulo (os ids do portal
@@ -2200,6 +2750,18 @@ class Robo:
             await self.select2_municipio("LocalPrestacao_CodigoMunicipioPrestacao", mun)
         await self.select2_busca("ServicoPrestado_CodigoTributacaoNacional", s["codigo_tributacao_nacional"],
                                  s["codigo_tributacao_nacional"] + " -")
+        self.ctx_comp = (mun, s["codigo_tributacao_nacional"])
+        try:  # lista guardada incompleta (ex.: versão antiga guardava 40): completa com o que o portal mostra agora
+            ant = complementar_exigido(mun, s["codigo_tributacao_nacional"])
+            if ant is not None:
+                await pg.wait_for_timeout(600)
+                todas = await pg.evaluate("""() => { const x = document.getElementById('ServicoPrestado_CodigoComplementarMunicipal');
+                    if (!x) return []; return [...x.options].filter(o => o.value).map(o => o.text.trim()); }""")
+                if len(todas) > len(ant.get("ops") or []):
+                    complementar_exigido_gravar(mun, s["codigo_tributacao_nacional"], todas)
+        except Exception:
+            pass
+        self.cnpj = so_digitos(str((n.get("prestador") or {}).get("cnpj") or ""))
         if s.get("codigo_complementar_municipal"):  # em branco: não escolhe código complementar
             cc = s["codigo_complementar_municipal"]
             try:
@@ -2210,11 +2772,52 @@ class Robo:
                 raise RuntimeError(f"Código complementar: {cc} não existe em {mun} para o serviço "
                                    f"{s['codigo_tributacao_nacional']}. Deixe o complementar em branco ou corrija o modelo.")
             await self.setsel("ServicoPrestado_CodigoComplementarMunicipal", cc)
+        else:  # sem complementar na ficha: se o portal pede (a lista tem opções), avisa quais são em vez de travar depois
+            await pg.wait_for_timeout(600)
+            ops = await pg.evaluate("""() => { const x = document.getElementById('ServicoPrestado_CodigoComplementarMunicipal');
+                if (!x || x.disabled) return []; return [...x.options].filter(o => o.value).map(o => o.text.trim()).slice(0, 8); }""")
+            obrig = await pg.evaluate("""() => { const x = document.getElementById('ServicoPrestado_CodigoComplementarMunicipal');
+                return !!x && !x.disabled && (x.required || x.getAttribute('data-val-required') !== null); }""")
+            if ops and obrig:
+                raise RuntimeError(f"Falta o Código Complementar Municipal: {mun} pede para o serviço {s['codigo_tributacao_nacional']}. "
+                                   f"Opções do portal: {'; '.join(ops)}. Preencha na ficha (ou no modelo do serviço).")
         exp = pg.locator("input[type=radio][name='ServicoPrestado.HaExportacaoImunidadeNaoIncidencia'][value='0']")
         if not await exp.is_disabled():  # MEI: o portal trava essa pergunta (já vem "Não") — clicar travava o robô
             await self.radio("ServicoPrestado.HaExportacaoImunidadeNaoIncidencia", "0")
         if s.get("codigo_nbs"):
-            await self.setsel("ServicoPrestado_CodigoNBS", s["codigo_nbs"])
+            try:
+                await self.setsel("ServicoPrestado_CodigoNBS", s["codigo_nbs"])
+            except Exception:
+                raise RuntimeError(f"NBS {s['codigo_nbs']} não existe na lista do portal para o serviço {s['codigo_tributacao_nacional']}: "
+                                   "confira o NBS (9 dígitos) na ficha ou no modelo do serviço.")
+        if n.get("ibs"):  # IBS/CBS = Sim: CST → (o portal carrega) cClassTrib → indicador da operação
+            b = n["ibs"]
+            campos_ibs = (("CST", "ServicoPrestado_CodigoSituacaoTributaria", b["cst"]),
+                          ("cClassTrib", "ServicoPrestado_CodigoClassificacaoTributaria", b["cclasstrib"]),
+                          ("Indicador da operação", "ServicoPrestado_CodigoIndOp", b["indop"]))
+            for rot, sid, v in campos_ibs:
+                try:
+                    await pg.wait_for_selector(f"#{sid}", state="attached", timeout=15000)
+                except Exception:  # IBS/CBS = Sim e o campo não apareceu: não segue sem ele
+                    raise RuntimeError(f"O campo {rot} do IBS/CBS não apareceu na etapa Serviço: confira no portal (nada foi emitido).")
+                try:
+                    ficou = await self.setsel_estavel(sid, v)
+                except Exception:
+                    raise RuntimeError(f"{rot} {v} não aparece na lista do portal para este serviço: confira na ficha ou no padrão "
+                                       "do serviço (Modelos de emissão).")
+                if not ficou:
+                    raise RuntimeError(f"O portal apagou o {rot} {v} ao recarregar a lista (4 tentativas): nada foi emitido; tente de novo.")
+            for volta in range(3):  # um campo pode ter recarregado o anterior: confere os três juntos antes de avançar
+                vazios = [(rot, sid, v) for rot, sid, v in campos_ibs
+                          if not await pg.evaluate("([id, v]) => (document.getElementById(id) || {}).value === v", [sid, v])]
+                if not vazios:
+                    break
+                for rot, sid, v in vazios:
+                    await self.setsel_estavel(sid, v)
+            for rot, sid, v in campos_ibs:
+                await self.conferir(rot, f"#{sid}", v)  # lê de volta o que ficou escolhido no portal
+            self.conferido_antes = getattr(self, "conferido_antes", {}) | {
+                rot: f"{v} na etapa Serviço" for rot, sid, v in campos_ibs}
         await pg.fill("#ServicoPrestado_Descricao", n["descricao"])
         await pg.evaluate("jQuery('#ServicoPrestado_Descricao').trigger('keyup').trigger('input').trigger('change')")
         if n.get("info_complementar"):  # "Informações complementares" (ex.: dados bancários do MEI)
@@ -2241,6 +2844,18 @@ class Robo:
             await self.setsel("TributacaoFederal_PISCofins_SituacaoTributaria", trib["pis_cofins_situacao"])
         if trib.get("pis_cofins_tipo_retencao") is not None:
             await self.setsel("TributacaoFederal_PISCofins_TipoRetencao", trib["pis_cofins_tipo_retencao"])
+        campos_ret = {"valor_irrf": "#TributacaoFederal_ValorIRRF", "valor_csll": "#TributacaoFederal_ValorCSLL",
+                      "valor_cp": "#TributacaoFederal_ValorCP", "desc_incond": "#Valores_ValorDescontoIncondicionado",
+                      "desc_cond": "#Valores_ValorDescontoCondicionado"}
+        for k, v in (trib.get("retidos") or {}).items():  # só os que a ficha trouxe (mapeados no portal em 22/12/2026)
+            if not await pg.locator(campos_ret[k]).count():
+                raise RuntimeError(f"O campo {k} não apareceu na etapa Valores: confira no portal.")
+            await self.digitar(campos_ret[k], v.replace(".", ""))
+        for nome in ("ISSQN.HaSuspensao", "ISSQN.HaBeneficioMunicipal"):  # a ficha só deixa passar "Não" (o "Sim" abre outros campos)
+            r_ = pg.locator(f"input[type=radio][name='{nome}'][value='0']")
+            if await r_.count() and not await r_.is_disabled() and not await pg.evaluate(
+                    f"!!document.querySelector(\"input[type=radio][name='{nome}']:checked\")"):
+                await self.radio(nome, "0")
         aj = pg.locator("input[type=radio][name='ISSQN.HaAjusteValorBC']")  # portal 12/2026: pergunta nova, resposta "Não"
         if await aj.count() and not await pg.evaluate("!!document.querySelector(\"input[type=radio][name='ISSQN.HaAjusteValorBC']:checked\")"):
             await self.radio("ISSQN.HaAjusteValorBC", "0")
@@ -2250,6 +2865,10 @@ class Robo:
         else:
             await self.radio("ValorTributos.TipoValorTributos", "4")
             await self.digitar("#ValorTributos_AliquotaSN", n["aliquota_sn"].replace(".", ","))
+            lido = await self.valor("#ValorTributos_AliquotaSN")  # a revisão nem sempre mostra a alíquota: confere aqui
+            if abs(_num_br(lido) - _num_br(n["aliquota_sn"])) > 0.0001:
+                raise RuntimeError(f"Alíquota do Simples: esperado {n['aliquota_sn']}%, o portal ficou com '{lido}' na etapa Valores (nada foi emitido).")
+            self.conferido_antes = getattr(self, "conferido_antes", {}) | {"alíquota do Simples": f"{lido}% na etapa Valores"}
         await self.avancar()
 
     async def conferir_revisao(self, n):
@@ -2261,9 +2880,12 @@ class Robo:
         t, s = n["tomador"], n["servico"]
         trib = s["tributacao"]
         plano = re.sub(r"\s+", " ", txt)
+        # líquido = valor − descontos − retenções federais (IRRF, CSLL, CP). Com ISS retido o portal também tira o ISS:
+        # aí basta o líquido não passar do calculado sem o ISS (a alíquota do ISS retido é do município).
+        liquido = round(_num_br(n["valor_br"]) - sum(_num_br(v) for v in (trib.get("retidos") or {}).values()), 2)
         checar = {
             "valor": "Valor da operação/serviço prestado: R$ " + n["valor_br"],
-            "valor líquido": "Valor líquido da NFS-e: R$ " + n["valor_br"],
+            "valor líquido": "Valor líquido da NFS-e: R$ " + _valor_br(liquido) if not trib["iss_retido"] else "Valor líquido da NFS-e: R$ ",
             "prestador": n["prestador"]["cnpj"],
             "data de competência": "Data de Competência: " + n["data_competencia"],
             "IBS/CBS": "Preencher as informações IBS/CBS: " + ("SIM" if trib.get("preencher_ibs_cbs") else "NÃO"),
@@ -2281,10 +2903,17 @@ class Robo:
             checar["retenção PIS/COFINS 0"] = "0 - PIS/COFINS/CSLL Não Retidos"
         if t.get("email"):
             checar["e-mail"] = t["email"].lower()
+        if n.get("ibs"):  # IBS/CBS = Sim: a revisão também tem de mostrar o cClassTrib e o indicador da ficha
+            checar["CST do IBS/CBS"] = n["ibs"]["cst"]
+            checar["cClassTrib"] = n["ibs"]["cclasstrib"]
+            # o indicador da operação não aparece na revisão: foi conferido (lido de volta) na etapa Serviço
         if s.get("municipio_prestacao"):
             checar["local/incidência"] = "Local de Incidência do ISSQN: " + s["municipio_prestacao"].upper()
         baixo = _sem_acento(plano)  # sem acento: "SAO PAULO" do cadastro × "SÃO PAULO" do portal
         faltando = [k for k, v in checar.items() if (_sem_acento(v) not in baixo)]
+        cst = checar.get("CST do IBS/CBS")  # CST curto (000) aparece dentro do cClassTrib: tem de estar sozinho
+        if cst and "CST do IBS/CBS" not in faltando and not re.search(r"(?<!\d)" + re.escape(cst) + r"(?!\d)", baixo):
+            faltando.append("CST do IBS/CBS")
         if "local/incidência" in faltando and incidencia_no_tomador(s["codigo_tributacao_nacional"]):
             # exceção do art. 3º da LC 116 (ex.: 17.05): o portal põe a incidência no município do tomador.
             # Aí confere só o local da prestação/fornecimento.
@@ -2292,6 +2921,25 @@ class Robo:
                 faltando.remove("local/incidência")
             else:
                 faltando[faltando.index("local/incidência")] = "local da prestação"
+        if s.get("municipio_prestacao") and re.search(r"LOCAL D[AO] (PRESTACAO|FORNECIMENTO)", baixo.upper()) \
+                and not local_prestacao_confere(baixo, s["municipio_prestacao"]) and "local da prestação" not in faltando:
+            faltando.append("local da prestação")
+        antes = getattr(self, "conferido_antes", {})
+        if n.get("ibs") and "Indicador da operação" not in antes:
+            faltando.append("indicador da operação (não foi conferido na etapa Serviço)")
+        if n.get("aliquota_sn") and not n.get("mei"):
+            # pelo RÓTULO dela, nunca por qualquer "%" da página (com IBS/CBS a revisão mostra os percentuais deles)
+            alv = n["aliquota_sn"]
+            rot = re.search(r"Al[ií]quota[^:%]{0,60}?(?:Simples|SN)[^:%]{0,40}?:?\s*(\d{1,2},\d{2,4})\s*%", plano, re.I)
+            if rot:
+                if _num_br(rot.group(1)) != _num_br(alv):
+                    faltando.append(f"alíquota do Simples ({alv}%; a revisão mostra {rot.group(1)}%)")
+            elif "alíquota do Simples" not in antes:
+                faltando.append(f"alíquota do Simples ({alv}%: não aparece na revisão e não foi conferida na etapa Valores)")
+        if trib["iss_retido"]:
+            m_liq = re.search(r"Valor líquido da NFS-e: R\$ ([\d.]+,\d{2})", plano)
+            if not m_liq or _num_br(m_liq.group(1)) > liquido + 0.005:
+                faltando.append(f"valor líquido (até R$ {_valor_br(liquido)})")
         doc_t = "" if t.get("nao_identificado") else "".join(ch for ch in (t.get("documento") or t.get("cnpj") or "") if ch.isdigit())
         if doc_t and doc_t not in "".join(ch for ch in plano if ch.isdigit()):
             faltando.append("tomador (CPF/CNPJ)")
@@ -2300,6 +2948,7 @@ class Robo:
                                f"{n['data_competencia']}): exclua esse rascunho em 🗂 Cancelar nota e rode de novo")
         if faltando:
             raise RuntimeError(f"A revisão do portal não confere: {faltando}")
+        self.conferido_revisao = {**{k: "na revisão" for k in checar}, **antes}  # registro: onde cada valor foi conferido
         m = re.search(r"Tomador/Adquirente do Serviço\s+(?:CPF|CNPJ):\s*\S+\s+Nome/Razão Social:\s*(.+)", txt)
         if m:
             self.nome_portal = m.group(1).strip()
@@ -2353,10 +3002,13 @@ class Robo:
         etapa = ""
         self.nome_portal = ""
         self.tentativas, self.avisos_portal = 0, []
+        self.conferido_antes, self.conferido_revisao = {}, {}  # onde cada valor foi conferido (registro da nota)
         tempos = {}  # segundos de cada etapa (auditoria: onde o tempo vai)
         pasta.mkdir(parents=True, exist_ok=True)
         base = pasta / (n.get("arquivo") or f"{n.get('competencia', '').replace('/', '-')}_{n.get('recorrente', 'nota')}")
         try:
+            if self.conferir_empresa:
+                await self.conferir_empresa()
             if n.get("rascunho"):
                 etapa = "4 Revisão (rascunho existente)"
                 if self.on_etapa:
@@ -2365,6 +3017,15 @@ class Robo:
                 await self.pg.goto(PORTAL + "/DPS/EmitirNFSe?idr=" + n["rascunho"]["idr"], wait_until="domcontentloaded")
                 if "Login" in self.pg.url:
                     raise SessaoExpirada("Sessão do portal expirada — é preciso fazer login de novo.")
+                # o que a revisão não mostra (indicador, alíquota do Simples) foi conferido nas etapas do teste em rascunho:
+                # só vale se for o MESMO valor da ficha de agora
+                ant = n["rascunho"].get("conferido") or {}
+                ind = str(ant.get("Indicador da operação") or "")
+                if n.get("ibs") and ind.startswith(str(n["ibs"]["indop"]) + " "):
+                    self.conferido_antes["Indicador da operação"] = ind + " (no teste em rascunho)"
+                al = str(ant.get("alíquota do Simples") or "")
+                if n.get("aliquota_sn") and al and abs(_num_br(al.split("%")[0]) - _num_br(n["aliquota_sn"])) < 0.0001:
+                    self.conferido_antes["alíquota do Simples"] = al + " (no teste em rascunho)"
                 await self.conferir_revisao(n)
                 tempos["4 Revisão"] = round(time.time() - te, 1)
                 res = {"status": "rascunho existente conferido (não emitido)"}
@@ -2396,6 +3057,8 @@ class Robo:
                                     raise SessaoExpirada("Sessão do portal expirada — é preciso fazer login de novo.")
                     tempos[etapa] = round(time.time() - te, 1)
                 res = {"status": "rascunho salvo (não emitido)"}
+            if emitir and self.conferir_empresa:
+                await self.conferir_empresa()  # de novo, logo antes do clique em Emitir (ainda na etapa 4: nada saiu)
             if emitir:
                 etapa = "5 Emitir"
                 if self.on_etapa:
@@ -2407,7 +3070,7 @@ class Robo:
             raise
         except Exception as e:
             await self.print_tela(str(base) + "_erro.png")
-            res = {"status": f"ERRO: {str(e)[:200]}"}
+            res = {"status": f"ERRO: {str(e)[:900]}"}
         if self.tentativas and not res["status"].startswith("ERRO"):
             res["status"] += f" · {self.tentativas} nova(s) tentativa(s) por instabilidade do portal"
         res.update({"etapa": etapa, "segundos": round(time.time() - t0, 1), "valor": n["valor_br"],
@@ -2454,6 +3117,19 @@ def _modelo_gravar(cnpj, m):
         m["atualizado"] = time.strftime("%d/%m/%Y %H:%M")
         t[so_digitos(cnpj)] = m
         _gravar(_arq_modelos(), t)
+
+
+TROCAS_PORTAL = {"\u2013": "-", "\u2014": "-", "\u2012": "-", "\u2212": "-", "\u201c": '"', "\u201d": '"', "\u201e": '"',
+                 "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u2026": "...", "\u00a0": " ", "\t": " ", "<": "(", ">": ")",
+                 "\u2022": "-", "\u00b7": "-"}
+
+
+def texto_portal(t):
+    """O portal apaga travessão, aspas curvas e reticências e trava com < e >: troca antes de digitar."""
+    s = str(t or "")
+    for a, b in TROCAS_PORTAL.items():
+        s = s.replace(a, b)
+    return re.sub(r"[ ]{2,}", " ", s).strip()
 
 
 def _cod6(v):
@@ -2595,8 +3271,8 @@ def aprender_notas(cnpj, notas, fonte, continuo=False):
                 continue
             c = _campos_da_nota(n)
             atual = m["codigos"].get(cod)
-            if n.get("aliquota_sn"):
-                m.setdefault("aliquotas", {})[n.get("mes") or "?"] = n["aliquota_sn"]
+            if n.get("aliquota_sn") and _aliq_da_nota(m, n.get("mes") or "?", n["aliquota_sn"], f"nota nº {n.get('numero') or '?'}"):
+                perguntas += 1
             if n.get("regime"):
                 m.setdefault("regimes", {})[n["regime"]] = int(m.get("regimes", {}).get(n["regime"]) or 0) + 1
             if not atual:
@@ -2635,7 +3311,7 @@ def aprender_notas(cnpj, notas, fonte, continuo=False):
         al = m.get("aliquotas") or {}
         if al:
             mes = max(k for k in al if k != "?") if any(k != "?" for k in al) else "?"
-            if not (m.get("aliquota_sn") or {}).get("manual_mes", "") > mes:
+            if not (m.get("aliquota_sn") or {}).get("manual_mes", "") >= mes and not _aliq_fixada(m, mes):
                 m["aliquota_sn"] = {"valor": al[mes], "mes": mes, "fonte": fonte}
         m["lidas"] = sorted(lidas)[-1500:]
         if not continuo:
@@ -2684,6 +3360,7 @@ def aprender_de_xmls(cnpj, continuo=False):
     return r
 
 
+@com_aviso("lendo as notas no portal")
 async def _ler_portal_notas(e, maximo=12):
     """Só lendo: lista Notas Emitidas e abre Visualizar das mais recentes."""
     from playwright.async_api import async_playwright
@@ -2763,9 +3440,243 @@ def aprender_da_ficha(cnpj, ficha, res):
     return aprender_notas(cnpj, [n], "emitida pelo Espartano", continuo=True)
 
 
+# ---------- parâmetros: cópia antes de atualizar e levar para outro computador ----------
+# ESPARTANO-AUTORIA: Márcio Felipe Barros Medeiros · https://github.com/MS016563O-FelipeBarros · distribuído de forma gratuita
+PARAM_ARQS = ["empresas.json", "modelos.json", "config.json", "cnae_servicos.json", "complementar_exigido.json",
+              "cnae_descricoes.json"]
+PARAM_MARCA = "espartano-parametros"
+PARAM_EXTRAS = ("cnae_servicos.json", "complementar_exigido.json", "cnae_descricoes.json")  # tabelas sem dado pessoal
+CAMPOS_DIF = ("complementar", "nbs", "municipio", "iss_retido", "pis_cofins", "descricao", "cst", "cclasstrib", "indop")
+_SEGREDO = re.compile(r"senha|token|segredo|secret|pin\b|password|cert_senha", re.I)
+# O que PODE sair no pacote de parâmetros (lista do que entra, não do que sai: campo novo não vaza sem querer).
+# Fora daqui fica tudo: procurador (CPF e nome), e-mail, telefone, endereço, certificado, senha, notas lidas, pastas do PC.
+PARAM_PERMITIDO = {
+    "empresa": {"cnpj", "razao", "fantasia", "municipio", "uf", "cod_municipio", "cnae", "cnaes_sec", "cnae_manual", "cnae_em",
+                "regime", "regime_confirmado", "regimes_mes", "situacao", "via", "via_origem"},
+    "modelo": {"codigos", "observacoes", "aliquotas", "aliquotas_fixas", "aliquota_sn", "ibs", "regimes", "regimes_mes",
+               "confirmado_mes", "versao_modelo"},
+    "codigo": {"complementar", "complementares", "descricao", "info_complementar", "iss_retido", "municipio", "n", "nbs",
+               "origem", "pis_cofins", "servico", "ultimo_mes", "manual", "cst", "cclasstrib", "indop", "aliquota"},
+    "config": {"executor_padrao", "repositorio", "consultar_receita", "retencao_horas", "periodo_painel", "minutos_ia",
+               "manter_ligado", "portal_tomador_nao_informado"},
+}
+RE_CPF_TXT = re.compile(r"(?<![\d./-])\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?![\d/])")
+RE_FONE_TXT = re.compile(r"(?<![\d/.-])(?:\+?55\s?)?(?:\(\d{2}\)\s?|\d{2}[\s.-]?)?9?\d{4}[\s.-]?\d{4}(?![\d/.-])")
+RE_EMAIL_TXT = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+
+
+def _texto_sem_pessoa(v):
+    """Texto livre (descrição, observação) que vai para outra pessoa: CPF e e-mail saem (chave PIX de CNPJ fica)."""
+    if not isinstance(v, str):
+        return v
+    v = RE_CPF_TXT.sub(lambda m: "[CPF retirado]" if cpf_valido(so_digitos(m.group(0))) else m.group(0), v)
+    v = RE_FONE_TXT.sub("[telefone retirado]", v)
+    return RE_EMAIL_TXT.sub("[e-mail retirado]", v)
+
+
+def _so_permitido(nome, v):
+    """Filtra um arquivo de parâmetros pela lista PARAM_PERMITIDO (exportar e importar)."""
+    if not isinstance(v, dict):
+        return {}
+    if nome == "config.json":
+        return {k: x for k, x in v.items() if k in PARAM_PERMITIDO["config"]}
+    if nome in PARAM_EXTRAS:
+        return _sem_segredos(v)
+    out = {}
+    for c, x in v.items():
+        if not isinstance(x, dict) or len(so_digitos(c)) not in (11, 14):
+            continue
+        if nome == "empresas.json":
+            e = {k: (_texto_sem_pessoa(y) if k in ("razao", "fantasia") else y) for k, y in x.items() if k in PARAM_PERMITIDO["empresa"]}
+            if e.get("via") in ("procuracao", "govbr"):  # o vínculo (CPF do procurador) não viaja
+                e["via_origem"] = e["via"]
+                e["via"] = "certificado"
+            out[c] = e
+        elif nome == "modelos.json":
+            m = {k: y for k, y in x.items() if k in PARAM_PERMITIDO["modelo"]}
+            m["codigos"] = {k: {f: _texto_sem_pessoa(y) for f, y in cv.items() if f in PARAM_PERMITIDO["codigo"]}
+                            for k, cv in (m.get("codigos") or {}).items() if isinstance(cv, dict)}
+            if m.get("observacoes"):
+                m["observacoes"] = [_texto_sem_pessoa(o) for o in m["observacoes"] if isinstance(o, str)]
+            out[c] = m
+    return out
+
+
+def _sem_segredos(v):
+    if isinstance(v, dict):
+        return {k: _sem_segredos(x) for k, x in v.items() if not _SEGREDO.search(str(k))}
+    if isinstance(v, list):
+        return [_sem_segredos(x) for x in v]
+    return v
+
+
+def parametros_backup(motivo="manual"):
+    """Copia os parâmetros (empresas, padrões, alíquotas, observações, configuração) para dados/backups. Guarda 15."""
+    pasta = DADOS / "backups" / f"{time.strftime('%Y%m%d_%H%M%S')} {re.sub(r'[^\w .-]', '', motivo)[:50]}".strip()
+    pasta.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for a in PARAM_ARQS:
+        if (DADOS / a).exists():
+            shutil.copy2(DADOS / a, pasta / a)
+            n += 1
+    # pastas das empresas (MD): o que é permanente vai junto. A fila não: é pedido temporário, apagado depois de
+    # retencao_horas por privacidade (LGPD). Notas (XML/PDF) ficam no app Baixar NFS-e e na pasta escolhida.
+    if PASTA_MD.exists():
+        for emp in PASTA_MD.iterdir():
+            if not emp.is_dir():
+                continue
+            for nome in ("emissoes.md", "historico.md"):
+                if (emp / nome).is_file():
+                    (pasta / "MD" / emp.name).mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(emp / nome, pasta / "MD" / emp.name / nome)
+                    n += 1
+    antigas = sorted(p for p in (DADOS / "backups").iterdir() if p.is_dir())
+    for p in antigas[:-15]:
+        shutil.rmtree(p, ignore_errors=True)
+    return {"ok": True, "pasta": str(pasta), "arquivos": n}
+
+
+def parametros_versao():
+    """Ao abrir uma versão nova: guarda uma cópia dos parâmetros e migra o que precisar. Nada é apagado."""
+    arq = DADOS / "versao.txt"
+    antes = arq.read_text(encoding="utf-8").strip() if arq.exists() else ""
+    if antes != VERSAO:
+        if any((DADOS / a).exists() for a in PARAM_ARQS):
+            parametros_backup(f"ao abrir a {VERSAO} (antes {antes or 'até 1.9.8'})")
+        arq.write_text(VERSAO, encoding="utf-8")
+        return {"mudou": True, "antes": antes}
+    return {"mudou": False, "antes": antes}
+
+
+def parametros_exportar():
+    """Pacote .zip com os parâmetros (sem senhas, sem notas, sem certificados) para levar a outro computador."""
+    import io
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("LEIA.txt", f"{PARAM_MARCA} v1 · {NOME} {VERSAO} · {time.strftime('%d/%m/%Y %H:%M')}\n"
+                   "Parâmetros do Espartano (empresas, padrões de emissão, alíquotas, observações, configuração).\n"
+                   "Também leva os CNAEs de serviço e os complementares exigidos pelo portal (não são dados pessoais).\n"
+                   "Não tem senha, certificado, nota, procurador (CPF e nome), e-mail, telefone nem pastas do computador.\n"
+                   "Empresa que entrava por procuração chega sem o vínculo: no outro computador, escolha o procurador de novo.\n"
+                   "CPF e e-mail escritos em descrições e observações saem como [CPF retirado] / [e-mail retirado].\n"
+                   "Para usar: Cadastros → Modelos de emissão → Importar parâmetros.\n" + AUTORIA_TXT + "\n")
+        for a in ("empresas.json", "modelos.json", "config.json") + PARAM_EXTRAS:
+            if (DADOS / a).exists():
+                z.writestr(a, json.dumps(_so_permitido(a, _ler(DADOS / a, {})), ensure_ascii=False, indent=1))
+    return {"ok": True, "nome": f"Espartano - parametros {time.strftime('%Y-%m-%d')}.zip",
+            "base64": base64.b64encode(buf.getvalue()).decode()}
+
+
+def parametros_importar(dados, aplicar=False, trocar=None):
+    """Lê um pacote de parâmetros. Mostra o resumo; com aplicar=True JUNTA ao que já existe (nada é apagado nem
+    trocado: o que já está aqui vence; só entra o que falta)."""
+    import io
+    try:
+        z = zipfile.ZipFile(io.BytesIO(dados))
+        leia = z.read("LEIA.txt").decode("utf-8", "ignore")
+    except Exception:
+        raise ValueError("Este arquivo não é um pacote de parâmetros do Espartano (.zip exportado pelo botão Exportar parâmetros).")
+    if PARAM_MARCA not in leia:
+        raise ValueError("Este .zip não é um pacote de parâmetros do Espartano.")
+    def le(a):
+        try:
+            v = json.loads(z.read(a).decode("utf-8"))
+            return _so_permitido(a, v)  # pacote antigo (até 1.10.2) ou mexido: o que não é permitido não entra
+        except KeyError:
+            return {}
+        except Exception:
+            raise ValueError(f"{a} está corrompido no pacote.")
+    emp, mods, cfg = le("empresas.json"), le("modelos.json"), le("config.json")
+    emp = {so_digitos(c): v for c, v in emp.items() if len(so_digitos(c)) in (11, 14) and isinstance(v, dict)}
+    mods = {so_digitos(c): v for c, v in mods.items() if len(so_digitos(c)) in (11, 14) and isinstance(v, dict)}
+    atuais, mods_at = empresas(), modelos_todos()
+    r = {"ok": True, "origem": leia.splitlines()[0][:120], "empresas_novas": [c for c in emp if c not in atuais],
+         "empresas_ja": [c for c in emp if c in atuais], "padroes": {}, "observacoes": 0}
+    for c, m in mods.items():
+        cods = m.get("codigos") or {}
+        ja = (mods_at.get(c) or {}).get("codigos") or {}
+        r["padroes"][c] = {"novos": [_cod_fmt(k) for k in cods if k not in ja], "ja": [_cod_fmt(k) for k in cods if k in ja]}
+        for k, v in cods.items():  # o que já existe e está diferente: mostra e deixa escolher
+            if k in ja and isinstance(v, dict):
+                dif = {f: {"aqui": str(ja[k].get(f) or ""), "pacote": str(v.get(f) or "")} for f in CAMPOS_DIF
+                       if str(v.get(f) or "") and str(v.get(f) or "") != str(ja[k].get(f) or "")}
+                if dif:
+                    r.setdefault("diferencas", []).append({"id": f"{c}|{k}", "empresa": c, "servico": _cod_fmt(k), "campos": dif})
+        r["observacoes"] += len(m.get("observacoes") or [])
+        ib_p, ib_a = m.get("ibs") if isinstance(m.get("ibs"), dict) else {}, (mods_at.get(c) or {}).get("ibs") or {}
+        if ib_p:
+            r["ibs_empresas"] = r.get("ibs_empresas", 0) + 1
+            dif = {f: {"aqui": str(ib_a.get(f) or ""), "pacote": str(v or "")} for f, v in ib_p.items()
+                   if str(v or "") and str(ib_a.get(f) or "") and str(v) != str(ib_a.get(f))}
+            if dif:
+                r.setdefault("diferencas", []).append({"id": f"{c}|_ibs", "empresa": c, "servico": "IBS/CBS da empresa", "campos": dif})
+    r["por_procuracao"] = [c for c, v in emp.items() if v.get("via_origem") in ("procuracao", "govbr") and c not in atuais]
+    r["nomes"] = {c: (v.get("fantasia") or v.get("razao") or doc_fmt(c)) for c, v in emp.items()}
+    r["nomes"].update({c: (atuais.get(c) or {}).get("fantasia") or (atuais.get(c) or {}).get("razao") or doc_fmt(c) for c in mods if c not in r["nomes"]})
+    r.setdefault("diferencas", [])
+    r["extras"] = [a for a in PARAM_EXTRAS if a in z.namelist()]
+    if not aplicar:
+        return r
+    r["backup"] = parametros_backup("antes de importar parâmetros")["pasta"]
+    todas = empresas()
+    r["sem_procurador"] = []
+    for c, v in emp.items():
+        if c not in todas:
+            todas[c] = {**v, "cnpj": c, "procurador_cpf": "", "procurador_nome": ""}
+            if todas[c].pop("via_origem", "") in ("procuracao", "govbr"):
+                todas[c]["precisa_procurador"] = True
+                r["sem_procurador"].append(c)
+    _gravar(EMPRESAS, todas)
+    with _MOD_TRAVA:
+        tudo = modelos_todos()
+        for c, m in mods.items():
+            at = tudo.setdefault(c, {"codigos": {}})
+            at.setdefault("codigos", {})
+            for k, v in (m.get("codigos") or {}).items():
+                if k not in at["codigos"] and isinstance(v, dict):
+                    at["codigos"][k] = {**v, "origem": "parâmetros importados"}
+                elif isinstance(v, dict) and f"{c}|{k}" in set(trocar or ()):  # a pessoa escolheu o do pacote
+                    at["codigos"][k] = {**at["codigos"][k], **{f: v[f] for f in CAMPOS_DIF if str(v.get(f) or "")},
+                                        "origem": "parâmetros importados (escolhido)"}
+            obs = list(at.get("observacoes") or [])
+            for o in m.get("observacoes") or []:
+                if isinstance(o, str) and o.lower() not in {x.lower() for x in obs} and len(obs) < OBS_MAX:
+                    obs.append(o[:500])
+            if obs:
+                at["observacoes"] = obs
+            for k in ("aliquotas", "aliquotas_fixas"):
+                for mes, val in (m.get(k) or {}).items():
+                    at.setdefault(k, {}).setdefault(mes, val)
+            if not at.get("aliquota_sn") and m.get("aliquota_sn"):
+                at["aliquota_sn"] = m["aliquota_sn"]
+            if isinstance(m.get("ibs"), dict):  # quadro IBS/CBS da empresa: entra o que falta aqui (o seu vence)
+                ib = at.setdefault("ibs", {})
+                for k, v in m["ibs"].items():
+                    if str(v or "") and (not str(ib.get(k) or "") or f"{c}|_ibs" in set(trocar or ())):
+                        ib[k] = v
+        _gravar(_arq_modelos(), tudo)
+    for a in PARAM_EXTRAS:  # tabelas: junta (o que já existe aqui vence)
+        if a in z.namelist():
+            ext = le(a)
+            if ext:
+                atual = _ler(DADOS / a, {})
+                if isinstance(atual, dict):
+                    _gravar(DADOS / a, {**ext, **atual})
+    conf = config()
+    novos_cfg = {k: v for k, v in cfg.items() if k not in conf}
+    if novos_cfg:
+        _gravar(CONFIG, {**conf, **novos_cfg})
+    r["aplicado"] = True
+    return r
+
+
 def modelos_loop():
     """De hora em hora (e logo ao abrir): lê os XMLs novos do app Baixar NFS-e. Na virada do mês, o que vier fora do
     padrão aparece como pergunta na tela."""
+    try:
+        parametros_versao()
+    except Exception as erro:
+        print("Cópia dos parâmetros:", erro)
     try:
         migrar_modelos()  # só lê XMLs do disco: rápido, sem portal
     except Exception as erro:
@@ -2790,7 +3701,11 @@ def modelos_pendentes():
         except KeyError:
             continue
         for p in m.get("pendentes", []):
-            out.append({**p, "cnpj": c, "empresa": nome, "servico": _cod_fmt(p["codigo"])})
+            try:
+                exp = explicar_pendente(c, p)
+            except Exception as erro:
+                exp = {"erro": str(erro)[:200]}
+            out.append({**p, "cnpj": c, "empresa": nome, "servico": _cod_fmt(p["codigo"]), "explica": exp})
     return out
 
 
@@ -2817,6 +3732,367 @@ def modelo_decidir(cnpj, ident, acao):
     return {"ok": True}
 
 
+# ---------- Simples Nacional: alíquota pelo fechamento (PGDAS-D) ----------
+# ESPARTANO-AUTORIA: Márcio Felipe Barros Medeiros · https://github.com/MS016563O-FelipeBarros · distribuído de forma gratuita
+# Tabelas da LC 123/2006 (redação da LC 155/2016), em vigor de 2018 a 2026: (teto da faixa, alíquota nominal %,
+# parcela a deduzir, % do ISS na repartição). Da 6ª faixa em diante o ISS sai do DAS. Em 2027 a Resolução CGSN
+# 196/2026 muda a repartição: o Espartano não calcula 2027 sozinho e pede a confirmação do contador.
+SN_TABELAS = {
+    "III": [(180000, 6.0, 0, 33.5), (360000, 11.2, 9360, 32.0), (720000, 13.5, 17640, 32.5),
+            (1800000, 16.0, 35640, 32.5), (3600000, 21.0, 125640, 33.5), (4800000, 33.0, 648000, 0.0)],
+    "IV": [(180000, 4.5, 0, 44.5), (360000, 9.0, 8100, 40.0), (720000, 10.2, 12420, 40.0),
+           (1800000, 14.0, 39780, 40.0), (3600000, 22.0, 183780, 40.0), (4800000, 33.0, 828000, 0.0)],
+    "V": [(180000, 15.5, 0, 14.0), (360000, 18.0, 4500, 17.0), (720000, 19.5, 9900, 19.0),
+          (1800000, 20.5, 17100, 21.0), (3600000, 23.0, 62100, 23.5), (4800000, 30.5, 540000, 0.0)],
+}
+SN_ANO_TABELA_ATE = 2026
+
+
+def _pdf_texto(dados):
+    """Texto de um PDF (declaração ou extrato do PGDAS-D). Precisa do pypdf (o INSTALAR.bat instala)."""
+    import io
+    try:
+        import pypdf
+    except ImportError:
+        subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "pypdf>=4,<7"], capture_output=True, timeout=180)
+        try:
+            import pypdf
+        except ImportError:
+            raise ValueError("Para ler o PDF do Simples falta o pypdf: rode INSTALAR.bat de novo (ou pip install pypdf).")
+    try:
+        return "\n".join((pg.extract_text() or "") for pg in pypdf.PdfReader(io.BytesIO(dados)).pages)
+    except Exception as erro:
+        raise ValueError(f"Não consegui ler este PDF ({str(erro)[:80]}). Use a Declaração ou o Extrato do PGDAS-D.")
+
+
+def simples_faixa(rbt12, anexo):
+    """(nº da faixa, alíquota efetiva total %, ISS efetivo %) pela tabela do anexo. ISS limitado a 5%."""
+    tab = SN_TABELAS.get(anexo)
+    if not tab or rbt12 <= 0:
+        return None
+    for i, (teto, nom, ded, iss) in enumerate(tab, 1):
+        if rbt12 <= teto or i == len(tab):
+            ef = (rbt12 * nom / 100 - ded) / rbt12 * 100
+            return i, ef, min(ef * iss / 100, 5.0) if iss else 0.0
+
+
+def simples_ler(dados):
+    """Lê a Declaração/Extrato do PGDAS-D: período, receitas, histórico e o ISS de cada atividade de serviço."""
+    t = _pdf_texto(dados) if isinstance(dados, (bytes, bytearray)) else str(dados)
+    if "RECIBO DE ENTREGA DA APURAÇÃO" in t.upper() and "PGDAS" in t.upper():
+        m = re.search(r"(\d{2})/(\d{4})\s+\d{10,20}\s+R\$\s*([\d.]+,\d{2})\s+R\$\s*([\d.]+,\d{2})", t)
+        if not m:
+            raise ValueError("Não achei a receita e o débito neste Recibo do PGDAS-D. Use o Extrato ou a Declaração.")
+        cn = re.search(r"\b(\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2})\b", t)
+        return {"cnpj": so_digitos(cn.group(1)) if cn else "", "nome": "", "pa": f"{m.group(2)}-{m.group(1)}", "abertura": "",
+                "rpa": _num_br(m.group(3)) or 0.0, "rbt12": 0.0, "proporcional": False, "historico": {}, "atividades": [],
+                "tipo": "Recibo", "total": _num_br(m.group(4)) or 0.0}
+    if re.search(r"Documento de Arrecada[çc][ãa]o\s+do\s+Simples|DAS\s*-\s*Documento|Pagar este documento at[ée]", t, re.I) and "RBT12" not in t:
+        raise ValueError("Este arquivo é a Guia DAS (o boleto de pagamento). Ela só traz o valor a pagar, sem a receita dos "
+                         "12 meses nem o anexo, então não dá para tirar a alíquota dela. Mande a Declaração (PGDAS-D) ou o "
+                         "Extrato do Simples do mesmo mês: o contador recebe os dois junto com a guia.")
+    if "Simples Nacional" not in t or "RBT12" not in t:
+        raise ValueError("Este arquivo não parece a Declaração ou o Extrato do PGDAS-D (Simples Nacional). Mande a "
+                         "Declaração ou o Extrato do Simples do mês (a Guia DAS e outros PDFs não servem).")
+    num = lambda x: _num_br(x) or 0.0
+    d = {"cnpj": "", "nome": "", "pa": "", "abertura": "", "rpa": 0.0, "rbt12": 0.0, "proporcional": False,
+         "historico": {}, "atividades": [], "tipo": "Extrato" if "Extrato do Simples" in t else "Declaração"}
+    m = re.search(r"CNPJ (?:Matriz|Básico):\s*([\d./-]+)", t)
+    d["cnpj"] = so_digitos(m.group(1)) if m else ""
+    m = re.search(r"Nome [Ee]mpresarial:\s*(.+?)(?:\n|Data de)", t)
+    d["nome"] = m.group(1).strip() if m else ""
+    m = re.search(r"Período de Apuração(?: \(PA\))?:\s*(?:\d{2}/)?(\d{2})/(\d{4})", t)
+    d["pa"] = f"{m.group(2)}-{m.group(1)}" if m else ""
+    m = re.search(r"Data de [Aa]bertura(?: no CNPJ)?:\s*(\d{2}/\d{2}/\d{4})", t)
+    d["abertura"] = m.group(1) if m else ""
+    m = re.search(r"\(RPA\)[^\n]*?([\d.]+,\d{2})\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})", t)
+    d["rpa"] = num(m.group(3)) if m else 0.0
+    m = re.search(r"\(RBT12\)\s*([\d.]+,\d{2})\s+([\d.]+,\d{2})\s+([\d.]+,\d{2})", t)
+    d["rbt12"] = num(m.group(3)) if m else 0.0
+    m = re.search(r"\(RBT12p\)\s*([\d.]+,\d{2})", t)
+    d["proporcional"] = bool(m and num(m.group(1)) > 0)
+    bloco = t[t.find("2.2) Receitas Brutas Anteriores"):t.find("2.3)")] if "2.2) Receitas Brutas Anteriores" in t else ""
+    for mm, aa, v in re.findall(r"(\d{2})/(\d{4})\s+([\d.]+,\d{2})", bloco):
+        d["historico"][f"{aa}-{mm}"] = round(d["historico"].get(f"{aa}-{mm}", 0.0) + num(v), 2)
+    blocos = re.split(r"Valor do Débito por Tributo para a Atividade \(R\$\):", t)[1:]
+    for b in blocos:
+        desc = re.sub(r"\s+", " ", b.split("Receita Bruta Informada")[0]).strip()
+        rec = re.search(r"Receita Bruta Informada:\s*R\$\s*([\d.]+,\d{2})", b)
+        vals = re.search(r"IRPJ\s+CSLL\s+COFINS\s+PIS/Pasep\s+INSS/CPP\s+ICMS\s+IPI\s+ISS\s+Total\s+((?:[\d.]+,\d{2}\s+){8}[\d.]+,\d{2})", b)
+        v = [num(x) for x in vals.group(1).split()] if vals else []
+        an = re.search(r"Anexo (III|IV|V)\b", desc)
+        servico = desc.lower().startswith("prestação de serviços")
+        d["atividades"].append({"descricao": desc[:240], "servico": servico, "anexo": an.group(1) if an and servico else "",
+                                "fator_r": "sujeitos ao fator" in desc.lower() and "não sujeitos" not in desc.lower(),
+                                "retencao": "retenção" in desc.lower() and "sem retenção" not in desc.lower(),
+                                "outro_municipio": "outro município" in desc.lower() or "outro municipio" in desc.lower(),
+                                "receita": num(rec.group(1)) if rec else 0.0, "iss": v[7] if len(v) == 9 else 0.0,
+                                "total": v[8] if len(v) == 9 else 0.0})
+    return d
+
+
+def _mes_mais(aaaamm, n):
+    a, m = int(aaaamm[:4]), int(aaaamm[5:7]) + n
+    while m > 12:
+        a, m = a + 1, m - 12
+    while m < 1:
+        a, m = a - 1, m + 12
+    return f"{a}-{m:02d}"
+
+
+def simples_calcular(d):
+    """Alíquota do Simples (efetiva TOTAL, a do campo "Alíquota do Simples Nacional" da NFS-e = pTotTribSN) para o mês
+    SEGUINTE ao fechamento. Também mostra a parte do ISS só para conferência. Confere a conta com o próprio documento e avisa
+    (em vez de chutar) quando ela não cabe numa conta simples. Sempre indicação: o contador confirma."""
+    r = {"pa": d["pa"], "mes_nota": _mes_mais(d["pa"], 1) if d["pa"] else "", "aliquota": "", "aliquota_pa": "", "iss": "", "iss_pa": "",
+         "faixa": "", "anexo": "", "rbt12_prox": 0.0, "conferida": None, "avisos": [], "meses": [], "atividades": []}
+    if d.get("tipo") == "Recibo":
+        r["tipo"] = "Recibo"
+        if d["rpa"] > 0:
+            r["aliquota_pa"] = _valor_br(round(d["total"] / d["rpa"] * 100, 2))
+            r["avisos"].append("Recibo: só traz a receita e o total do DAS (regra de 3). Não mostra anexo, faixa nem os 12 meses, "
+                               "e mistura tudo quando a empresa também vende mercadoria ou tem ISS retido. Prefira o Extrato ou a Declaração.")
+        else:
+            r["avisos"].append("Recibo sem receita no mês: não dá para tirar a alíquota.")
+        return r
+    servs = [a for a in d["atividades"] if a["servico"] and a["anexo"]]
+    r["atividades"] = [{k: a[k] for k in ("descricao", "anexo", "receita", "iss", "retencao")} for a in d["atividades"]]
+    r["meses"] = (sorted(d["historico"].items()) + ([(d["pa"], d["rpa"])] if d["pa"] else []))[-12:]
+    if not servs:
+        r["avisos"].append("Sem receita de serviço no DAS deste mês (só comércio/indústria ou sem movimento): não dá para "
+                           "tirar a alíquota de serviço deste fechamento. Digite a alíquota que o contador passar.")
+        return r
+    anexos = sorted({a["anexo"] for a in servs})
+    if len(anexos) > 1:
+        r["avisos"].append(f"Serviços em mais de um anexo ({', '.join(anexos)}): cada código de serviço pode ter uma "
+                           "alíquota diferente. Confirme com o contador qual usar em cada um.")
+    an = max(servs, key=lambda a: a["receita"])["anexo"]
+    r["anexo"] = an
+    sem_ret = [a for a in servs if a["anexo"] == an and not a["retencao"] and not a["outro_municipio"] and a["receita"] > 0]
+    if sem_ret:
+        rec, iss = sum(a["receita"] for a in sem_ret), sum(a["iss"] for a in sem_ret)
+        tot = sum(a["total"] for a in sem_ret)
+        r["aliquota_pa"] = _valor_br(round(tot / rec * 100, 2)) if rec else ""
+        r["iss_pa"] = _valor_br(round(iss / rec * 100, 2)) if rec else ""
+    if any(a["retencao"] for a in servs):
+        r["avisos"].append("Há ISS retido pelo tomador neste mês: o ISS dessa parte não aparece no DAS. A alíquota foi "
+                           "calculada pela tabela; confira com o contador.")
+    if any(a["fator_r"] for a in servs):
+        r["avisos"].append("Atividade sujeita ao fator r: o anexo (III ou V) pode mudar no mês seguinte conforme a folha. "
+                           "Confirme com o contador.")
+    if d["rbt12"] and d["pa"]:
+        f = simples_faixa(d["rbt12"], an)
+        if f and r["aliquota_pa"]:
+            # o fechamento usa a RBT12 do próprio PA (ou a proporcionalizada no início de atividade)
+            if d["proporcional"]:
+                m = sorted(x for x in d["historico"])
+                if m and len(m) < 12:
+                    f = simples_faixa(sum(d["historico"].values()) / len(m) * 12, an)
+            r["conferida"] = abs(f[1] - _num_br(r["aliquota_pa"])) <= 0.02
+            if not r["conferida"]:
+                r["avisos"].append(f"A minha conta ({f[1]:.2f}%) não bateu com o documento ({r['aliquota_pa']}%) no próprio mês: "
+                                   "pode haver redução, isenção ou regra especial. Use a alíquota do contador.")
+    prox = r["mes_nota"]
+    janela = [_mes_mais(prox, -i) for i in range(1, 13)]
+    hist = {**d["historico"], d["pa"]: d["rpa"]} if d["pa"] else d["historico"]
+    falta = [x for x in janela if x not in hist]
+    rb = 0.0
+    if prox and d["proporcional"] and hist:
+        # início de atividade (LC 123, art. 18, § 2º): média dos meses desde o início x 12, enquanto não fecha 12 meses
+        meses = [x for x in janela if x >= min(hist)]
+        if 0 < len(meses) < 12 and all(x in hist for x in meses):
+            rb = round(sum(hist[x] for x in meses) / len(meses) * 12, 2)
+            r["avisos"].append(f"Empresa com menos de 12 meses: usei a receita proporcionalizada ({len(meses)} meses x 12/{len(meses)}), como o PGDAS-D faz.")
+        elif len(meses) == 12 and not [x for x in janela if x not in hist]:
+            rb = round(sum(hist[x] for x in janela), 2)
+        falta = [] if rb else ["?"]
+    elif prox and not falta:
+        rb = round(sum(hist[x] for x in janela), 2)
+    if prox and rb:
+        r["rbt12_prox"] = rb
+        if int(prox[:4]) > SN_ANO_TABELA_ATE:
+            r["avisos"].append(f"{prox[5:]}/{prox[:4]}: as tabelas do Simples mudam em {prox[:4]} (Resolução CGSN 196/2026). "
+                               "O Espartano não calcula esse ano: confirme a alíquota com o contador.")
+        else:
+            f = simples_faixa(rb, an)
+            if f:
+                r["faixa"] = f"{f[0]}ª faixa do Anexo {an}"
+                if f[0] == 6:
+                    r["avisos"].append("Acima de R$ 3,6 milhões: o ISS sai do DAS e é pago direto ao município. Fale com o contador.")
+                elif r["conferida"] is not False:
+                    r["aliquota"] = _valor_br(round(f[1], 2))
+                    r["iss"] = _valor_br(round(f[2], 2))
+                    if r["aliquota_pa"] and abs(_num_br(r["aliquota"]) - _num_br(r["aliquota_pa"])) > 0.005:
+                        r["avisos"].append(f"A alíquota do fechamento de {d['pa'][5:]}/{d['pa'][:4]} foi {r['aliquota_pa']}%; recalculada para "
+                                           f"{prox[5:]}/{prox[:4]} (12 meses até {d['pa'][5:]}/{d['pa'][:4]}) dá {r['aliquota']}%. Escolha com o contador qual usar.")
+    elif prox and falta:
+        r["avisos"].append("O documento não traz os 12 meses anteriores completos: não dá para calcular o mês seguinte.")
+    if not r["aliquota"] and r["aliquota_pa"] and r["conferida"] is not False and not any("CGSN" in a or "milhões" in a for a in r["avisos"]):
+        r["avisos"].append(f"Usei a alíquota do próprio fechamento ({r['aliquota_pa']}%) como referência.")
+    return r
+
+
+def simples_importar(cnpj, dados, aplicar=False, aliquota="", so_servico=False):
+    """Lê o fechamento do Simples e mostra a alíquota do mês seguinte. Só grava com aplicar=True (a pessoa confirma)."""
+    e = empresa(cnpj)
+    d = simples_ler(dados)
+    r = simples_calcular(d)
+    r["outra_empresa"] = bool(d["cnpj"]) and d["cnpj"][:8] != e["cnpj"][:8]
+    r["doc_cnpj"] = d["cnpj"]
+    r["regime"] = regime_de(e)
+    nome_e = e.get("fantasia") or e.get("razao") or doc_fmt(e["cnpj"])
+    r["empresa_nome"] = nome_e
+    r["doc_nome"] = d.get("nome") or ""
+    r["matriz_filial"] = bool(d["cnpj"]) and not r["outra_empresa"] and len(d["cnpj"]) == 14 and d["cnpj"] != e["cnpj"]
+    if r["matriz_filial"]:
+        r["avisos"].insert(0, f"O fechamento está no CNPJ {doc_fmt(d['cnpj'])}, da mesma empresa (matriz/filial): o Simples é "
+                              "apurado pela matriz, então vale para esta.")
+    if r["outra_empresa"]:
+        cad = next((c for c in empresas() if c[:8] == d["cnpj"][:8]), "") if d["cnpj"] else ""
+        r["empresa_certa"] = cad
+        r["empresa_certa_nome"] = (lambda x: x.get("fantasia") or x.get("razao") or doc_fmt(cad))(empresas()[cad]) if cad else ""
+        doc = doc_fmt(d["cnpj"]) if len(d["cnpj"]) == 14 else d["cnpj"]
+        r["msg_outra"] = (f"Este fechamento é de OUTRA empresa: {r['doc_nome'] or r.get('empresa_certa_nome') or 'CNPJ'} {doc}. "
+                              f"Você está em {nome_e} ({doc_fmt(e['cnpj'])}). A alíquota de uma empresa não serve para outra, "
+                              "por isso não dá para usar aqui." + (f" Abra {r['empresa_certa_nome']} e importe lá." if cad
+                                                                   else " Essa empresa não está cadastrada no Espartano."))
+        r["avisos"].insert(0, r["msg_outra"])
+    r["recibo"] = d.get("tipo") == "Recibo"
+    if r["recibo"]:
+        r["avisos"].insert(0, "O Recibo não separa comércio/indústria de serviço: a conta usa o DAS inteiro. Se a empresa também "
+                              "vende mercadoria, a alíquota sai errada. Prefira a Declaração ou o Extrato do PGDAS-D. Só use "
+                              "a do Recibo se TODA a receita do mês foi de serviço.")
+    if r["regime"] and r["regime"] != "Simples Nacional":
+        r["avisos"].insert(0, f"No cadastro esta empresa está como {r['regime']}: confirme o regime antes.")
+    if aplicar:
+        if r["regime"] and r["regime"] != "Simples Nacional":
+            raise ValueError(f"Esta empresa está como {r['regime']} no cadastro: não tem alíquota do Simples. Confirme o regime antes.")
+        if r["outra_empresa"]:
+            raise ValueError(r["msg_outra"])
+        if r["recibo"] and not so_servico and (not aliquota or _num_br(aliquota.replace("%", "")) in
+                                                 (_num_br(r["aliquota"] or "x"), _num_br(r["aliquota_pa"] or "x"))):
+            raise ValueError("Recibo: confirme que toda a receita do mês foi de serviço (ou digite a alíquota do contador). "
+                             "Melhor: importe a Declaração ou o Extrato do PGDAS-D.")
+        v = aliquota or r["aliquota"] or r["aliquota_pa"]
+        if not v:
+            raise ValueError("Sem alíquota para gravar: digite a do contador.")
+        v, r["entendido"] = aliquota_sn_entender(v)
+        mes = r["mes_nota"] or time.strftime("%Y-%m")
+        with _MOD_TRAVA:
+            m = modelo_empresa(e["cnpj"])
+            _aliq_fixar(m, mes, v, f"fechamento do Simples {d['pa'][5:]}/{d['pa'][:4]}" + (" (Recibo)" if r["recibo"] else ""))
+            m["aliquota_sn"].update(faixa=r["faixa"], anexo=r["anexo"])
+            m["confirmado_mes"] = mes
+            _modelo_gravar(e["cnpj"], m)
+        r["gravada"] = {"valor": v, "mes": mes}
+    return r
+
+
+def aliquota_lembrete(cnpj):
+    """No 1º uso de cada mês, lembra de confirmar a alíquota com o contador (Simples e Lucro Presumido/Real)."""
+    try:
+        e = empresa(cnpj)
+    except KeyError:
+        return None
+    reg = regime_de(e)
+    if reg in ("", "MEI"):
+        return None
+    mes = time.strftime("%Y-%m")
+    m = modelo_empresa(e["cnpj"])
+    if m.get("confirmado_mes", "") >= mes:
+        return None
+    al = m.get("aliquota_sn") or {}
+    return {"mes": mes, "regime": reg, "aliquota": al.get("valor", "") if reg == "Simples Nacional" else "",
+            "de_mes": al.get("mes", ""), "fonte": al.get("fonte", ""),
+            "texto": (f"Começou {mes[5:]}/{mes[:4]}: a alíquota de {e.get('fantasia') or e.get('razao') or doc_fmt(e['cnpj'])} pode ter "
+                      "mudado. Verifique com o seu contador" + (" (o fechamento do Simples do mês passado define a deste mês)." if reg == "Simples Nacional"
+                                                              else " se algo mudou nas alíquotas do seu regime."))}
+
+
+def aliquota_confirmar(cnpj, mudou=False, aliquota=""):
+    e = empresa(cnpj)
+    if mudou and not str(aliquota or "").strip():
+        raise ValueError("Digite a alíquota nova (ou importe o fechamento do Simples) para dizer que mudou.")
+    if mudou and aliquota:
+        modelo_salvar(e["cnpj"], aliquota=aliquota)
+    with _MOD_TRAVA:
+        m = modelo_empresa(e["cnpj"])
+        m["confirmado_mes"] = time.strftime("%Y-%m")
+        _modelo_gravar(e["cnpj"], m)
+    return {"ok": True}
+
+
+def _aliq_fixada(m, mes):
+    """Alíquota que a pessoa digitou, confirmou ou trouxe do fechamento/padrão para o mês (vence a nota)."""
+    fx = (m.get("aliquotas_fixas") or {}).get(mes)
+    if fx:
+        return fx
+    al = m.get("aliquota_sn") or {}
+    return al.get("valor") if al.get("manual_mes") == mes else ""
+
+
+def _aliq_fixar(m, mes, v, fonte):
+    m.setdefault("aliquotas", {})[mes] = v
+    m.setdefault("aliquotas_fixas", {})[mes] = v
+    m["aliquotas_fixas"] = dict(sorted(m["aliquotas_fixas"].items())[-24:])
+    if mes >= (m.get("aliquota_sn") or {}).get("mes", ""):
+        m["aliquota_sn"] = {"valor": v, "mes": mes, "fonte": fonte, "manual_mes": mes}
+    if (m.get("aliq_diverge") or {}).get("mes") == mes:
+        m.pop("aliq_diverge", None)
+
+
+def _aliq_da_nota(m, mes, v, origem):
+    """Alíquota lida numa nota. No mês em que a pessoa/fechamento já definiu, NÃO troca: se vier diferente, vira pergunta.
+    Devolve True quando gerou pergunta."""
+    if not v:
+        return False
+    fx = _aliq_fixada(m, mes)
+    if fx:
+        if _num_br(fx) != _num_br(v):
+            m["aliq_diverge"] = {"mes": mes, "nota": v, "gravada": fx, "origem": origem}
+            return True
+        return False
+    m.setdefault("aliquotas", {})[mes or "?"] = v
+    return False
+
+
+def aliquota_divergencia(cnpj, usar="manter"):
+    """Resposta da pessoa à pergunta "a nota veio com X%, a gravada é Y%": manter a gravada ou usar a da nota."""
+    e = empresa(cnpj)
+    with _MOD_TRAVA:
+        m = modelo_empresa(e["cnpj"])
+        dv = m.pop("aliq_diverge", None)
+        if dv and usar == "nota":
+            _aliq_fixar(m, dv["mes"], aliquota_sn_valida(dv["nota"]), "nota emitida (confirmada pela pessoa)")
+        _modelo_gravar(e["cnpj"], m)
+    return {"ok": True, "aliquota_sn": m.get("aliquota_sn")}
+
+
+def aliquota_sn_entender(v):
+    """Mesma regra em todo lugar (ficha, padrão, pergunta do mês, planilha): '6' / '6%' / '6,00' → 6,00;
+    '0,06' sem % (célula de porcentagem do Excel) → 6,00. Devolve (valor, explicação)."""
+    s = str(v or "").strip()
+    n = _num_br(s.replace("%", "").replace(" ", ""))
+    if n and 0 < n < 1 and "%" not in s:
+        return _valor_br(n * 100), f"Entendi {s} como {_valor_br(n * 100)}% (número em decimal, como a célula de porcentagem do Excel)."
+    v2 = aliquota_sn_valida(s)
+    if _num_br(v2) > 22:
+        return v2, f"{v2}% é uma alíquota do Simples bem alta (a maioria fica entre 4% e 20%): confira com o contador."
+    return v2, ""
+
+
+def aliquota_sn_valida(v):
+    """'6' / '6%' / '6,00' → '6,00'. Recusa decimal (0,06), zero e acima de 33%."""
+    n = _num_br(str(v or "").replace("%", ""))
+    if not n or n <= 0:
+        raise ValueError("Alíquota do Simples inválida (use, por exemplo, 6,00).")
+    if n < 1:
+        raise ValueError(f"{v} parece a alíquota escrita em decimal ({_valor_br(n * 100)}%?). Digite em %, por exemplo 6,00.")
+    if n > 33:
+        raise ValueError("Alíquota do Simples acima de 33%: confira (use, por exemplo, 6,00).")
+    return _valor_br(n)
+
+
 def modelo_salvar(cnpj, aliquota="", codigos=None, remover=None):
     """Parâmetros pela pessoa: alíquota do Simples do mês e campos de cada código."""
     e = empresa(cnpj)
@@ -2825,18 +4101,42 @@ def modelo_salvar(cnpj, aliquota="", codigos=None, remover=None):
         if aliquota:
             if regime_de(e) != "Simples Nacional":
                 raise ValueError(f"Esta empresa é {regime_de(e) or 'de regime não informado'}: não tem alíquota do Simples.")
-            v = _valor_br(aliquota) if _num_br(aliquota) else ""
-            if not v or not 0 < _num_br(aliquota) < 34:
-                raise ValueError("Alíquota do Simples inválida (use, por exemplo, 6,00).")
+            v, _ = aliquota_sn_entender(aliquota)
             mes = time.strftime("%Y-%m")
-            m["aliquota_sn"] = {"valor": v, "mes": mes, "fonte": "manual", "manual_mes": mes}
-            m.setdefault("aliquotas", {})[mes] = v
+            _aliq_fixar(m, mes, v, "manual")
         for cod, campos in (codigos or {}).items():
             d = _cod6(cod)
-            if not d:
-                raise ValueError(f"Código de serviço inválido: {cod}")
+            if not d or not item_existe(d):
+                raise ValueError(f"Código de serviço inválido (não existe na LC 116): {cod}")
+            nb = so_digitos(campos.get("nbs") or "") if "nbs" in campos else None
+            if nb is not None and str(campos.get("nbs") or "").strip() and len(nb) != 9:
+                raise ValueError(f"NBS inválido em {_cod_fmt(d)}: {campos.get('nbs')} (precisa de 9 dígitos, ex.: 1.2001.60.00).")
+            if nb and nbs_no_portal(nb) is False:
+                raise ValueError(f"NBS {nbs_fmt(nb)} não existe na lista do portal ({_cod_fmt(d)}). Confira o número.")
+            if nb is not None:
+                campos = {**campos, "nbs": nb}
+            if "pis_cofins" in campos and str(campos.get("pis_cofins") or "").strip():
+                pc = str(campos["pis_cofins"]).strip()
+                if not re.fullmatch(r"\d{1,2}", pc):
+                    raise ValueError(f"PIS/COFINS inválido em {_cod_fmt(d)}: {pc} (use a situação tributária com 2 dígitos, ex.: 00).")
+                campos = {**campos, "pis_cofins": pc.zfill(2)}
+            if "complementar" in campos and str(campos.get("complementar") or "").strip():
+                cp = so_digitos(campos["complementar"])
+                if not cp or not re.fullmatch(r"[\d.\s-]+", str(campos["complementar"]).split(" - ")[0].strip()):
+                    raise ValueError(f"Complementar inválido em {_cod_fmt(d)}: use o número (ex.: 011).")
+                campos = {**campos, "complementar": cp[-3:].zfill(3)}
+            for k, n_ in (("cst", 3), ("cclasstrib", 6), ("indop", 6)):
+                if k in campos and str(campos.get(k) or "").strip():
+                    x = so_digitos(str(campos[k]).split(" - ")[0])
+                    if len(x) != n_:
+                        raise ValueError(f"{ {'cst': 'CST', 'cclasstrib': 'cClassTrib', 'indop': 'Indicador da operação'}[k]} inválido em {_cod_fmt(d)}: {campos[k]} ({n_} números).")
+                    campos = {**campos, k: x}
+            if campos.get("cclasstrib") and not campos.get("cst"):
+                campos = {**campos, "cst": campos["cclasstrib"][:3]}
+            if campos.get("cclasstrib") and campos.get("cst") and campos["cst"] != campos["cclasstrib"][:3]:
+                raise ValueError(f"Em {_cod_fmt(d)}: o CST {campos['cst']} não combina com o cClassTrib {campos['cclasstrib']}.")
             alvo = m["codigos"].setdefault(d, {"servico": _cod_fmt(d), "n": 0, "ultimo_mes": ""})
-            for k in CAMPOS_MODELO + ("descricao", "info_complementar"):
+            for k in CAMPOS_MODELO + CAMPOS_IBS + ("descricao", "info_complementar"):
                 if k in campos:
                     alvo[k] = str(campos[k] or "").strip()
             alvo["servico"] = _cod_fmt(d)
@@ -2845,6 +4145,253 @@ def modelo_salvar(cnpj, aliquota="", codigos=None, remover=None):
             m["codigos"].pop(_cod6(cod), None)
         _modelo_gravar(e["cnpj"], m)
     return {"ok": True, "modelo": modelo_empresa(e["cnpj"])}
+
+
+MD_PADRAO_MARCA = "<!-- espartano-padrao v1 -->"
+OBS_MAX = 30
+
+
+def observacoes_salvar(cnpj, lista):
+    """Observações prontas da empresa (ex.: "Honorários contábeis referente a {MM/AAAA}"): sugestões que a pessoa
+    escolhe e edita na hora da emissão, sem mudar o padrão."""
+    e = empresa(cnpj)
+    limpa, vistos, cortadas = [], set(), 0
+    for t in (lista or []):
+        t = " ".join(texto_portal(str(t or "")).split())
+        if len(t) > 500:
+            cortadas += 1
+            t = t[:500]
+        if t and t.lower() not in vistos:
+            vistos.add(t.lower())
+            limpa.append(t)
+    if len(limpa) > OBS_MAX:
+        raise ValueError(f"No máximo {OBS_MAX} observações prontas por empresa.")
+    with _MOD_TRAVA:
+        m = modelo_empresa(e["cnpj"])
+        m["observacoes"] = limpa
+        _modelo_gravar(e["cnpj"], m)
+    return {"ok": True, "observacoes": limpa,
+            "aviso": f"{cortadas} observação(ões) passou(aram) de 500 caracteres e foi(ram) cortada(s): confira." if cortadas else ""}
+
+
+def observacoes_de(cnpj, competencia=""):
+    try:
+        lista = modelo_empresa(so_digitos(cnpj)).get("observacoes") or []
+    except Exception:
+        return []
+    return [{"texto": t, "pronto": descricao_do_mes(t, competencia) if competencia else t} for t in lista]
+
+
+def modelo_exportar_md(cnpj, responsavel="", validado=False):
+    """Padrão de emissão da empresa em Markdown, para o contador mandar ao cliente. Sem senha, certificado ou nota."""
+    e = empresa(cnpj)
+    m = modelo_empresa(e["cnpj"])
+    al = m.get("aliquota_sn") or {}
+    cel = lambda v: _texto_sem_pessoa(str(v or "")).replace("|", "/").replace("\n", " ").strip() or "—"  # sem CPF/e-mail
+    linhas = ["# Espartano · Padrão de emissão de NFS-e", MD_PADRAO_MARCA, "",
+              f"- Empresa: {cel(e.get('razao') or e.get('fantasia'))}",
+              f"- CNPJ: {doc_fmt(e['cnpj'])}",
+              f"- Regime: {regime_de(e) or 'não informado'}",
+              f"- CNAEs: {', '.join(_cnae_fmt(x).split(' ')[0] for x in cnaes_de(e)) or '—'}",
+              f"- Município: {cel(e.get('municipio'))}/{cel(e.get('uf'))}",
+              f"- Alíquota do Simples: {al.get('valor') or '—'} (mês {al.get('mes') or '—'})" if regime_de(e) == "Simples Nacional" else "- Alíquota do Simples: —",
+              f"- Feito por: {cel(responsavel) if responsavel else '—'} em {time.strftime('%d/%m/%Y')}",
+              f"- Validado pelo responsável técnico: {'sim' if validado else 'não'}", "",
+              "## Serviços", "",
+              "| Código | Nome no portal | Complementar | NBS | Nome do NBS | Local | ISS retido | PIS/COFINS | Descrição padrão |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    for cod, v in sorted(m["codigos"].items()):
+        n = v.get("nbs") or ""
+        linhas.append("| " + " | ".join(cel(x) for x in (_cod_fmt(cod), nome_servico_portal(cod), v.get("complementar"), nbs_fmt(n) if n else "",
+                                                          nome_nbs(n), v.get("municipio"), v.get("iss_retido") or "não",
+                                                          v.get("pis_cofins") or "00", v.get("descricao"))) + " |")
+    ib = m.get("ibs") or {}
+    com_ibs = [(c, v) for c, v in sorted(m["codigos"].items()) if any(v.get(k) for k in CAMPOS_IBS)]
+    if com_ibs or ib:
+        linhas += ["", "## IBS/CBS (a partir de 2027)", "",
+                   f"- Compra governamental: {ib.get('compra_gov') or '—'}",
+                   f"- Destinatário é o próprio adquirente: {ib.get('dest_adquirente') or '—'}",
+                   f"- Regime de apuração no Simples: {ib.get('apuracao_sn') or '—'}",
+                   f"- MEI preenche IBS/CBS: {ib.get('mei_preenche') or '—'}", ""]
+        if com_ibs:
+            linhas += ["| Código | CST | cClassTrib | Indicador da operação |", "|---|---|---|---|"]
+            linhas += ["| " + " | ".join(cel(x) for x in (_cod_fmt(c), v.get("cst"), v.get("cclasstrib"), v.get("indop"))) + " |" for c, v in com_ibs]
+    obs = m.get("observacoes") or []
+    if obs:
+        linhas += ["", "## Observações prontas", ""] + [f"- {cel(o)}" for o in obs]
+    linhas += ["", "> Indicação de parametrização. Confira com o contador ou responsável técnico antes de emitir.",
+               "> Para usar: Espartano → Modelos de emissão → 📥 Importar padrão (.md).", "", f"<!-- {AUTORIA_TXT} -->"]
+    nome = re.sub(r"[^\w.-]+", "_", _sem_acento(e.get("fantasia") or e.get("razao") or e["cnpj"]))[:40]
+    return {"ok": True, "texto": "\n".join(linhas) + "\n", "arquivo": f"Padrao de emissao - {nome}.md"}
+
+
+def _ler_padrao_md(texto):
+    t = str(texto or "")
+    if len(t) > 200_000:
+        raise ValueError("Arquivo grande demais para um padrão de emissão.")
+    if "Padrão de emissão" not in t and MD_PADRAO_MARCA not in t:
+        raise ValueError("Este arquivo não é um padrão de emissão do Espartano.")
+    campo = lambda rot: (re.search(rf"^-\s*{rot}:\s*(.+)$", t, re.M | re.I) or [None, ""])[1].strip()
+    d = {"cnpj": so_digitos(campo("CNPJ")), "empresa": campo("Empresa")[:120], "regime": campo("Regime")[:40],
+         "cnaes": [c.zfill(7) for c in (so_digitos(x) for x in re.split(r"[,;\s]+", campo("CNAEs"))) if 5 <= len(c) <= 7],
+         "aliquota": "", "aliquota_mes": "", "feito_por": campo("Feito por")[:120],
+         "validado": campo("Validado pelo responsável técnico").lower().startswith("s"), "codigos": {}, "problemas": []}
+    a = re.match(r"([\d.,]+)\s*%?\s*(?:\(mês\s*(\d{4}-\d{2}))?", campo("Alíquota do Simples"))
+    if a:
+        try:
+            d["aliquota"], expl = aliquota_sn_entender(a.group(1))
+            if expl:
+                d["problemas"].append("Alíquota do Simples: " + expl)
+            d["aliquota_mes"] = a.group(2) or time.strftime("%Y-%m")
+            if not a.group(2):
+                d["problemas"].append(f"Alíquota do Simples sem o mês: considerei {d['aliquota_mes']}.")
+        except ValueError as erro:
+            d["problemas"].append(f"Alíquota do Simples ignorada: {erro}")
+    for l in t.splitlines():
+        c = [x.strip() for x in l.strip().strip("|").split("|")]
+        if len(c) < 9 or not re.fullmatch(r"\d{1,2}\.?\d{2}(\.?\d{2})?", c[0]):
+            continue
+        cod = so_digitos(c[0])
+        if len(cod) in (3, 5):
+            cod = "0" + cod
+        if len(cod) == 4:
+            d["problemas"].append(f"{c[0]}: veio só o item; usei o desdobro {_cod_fmt(cod + '01')} (confira).")
+            cod += "01"
+        if cod in d["codigos"]:
+            continue
+        if not item_existe(cod):
+            d["problemas"].append(f"{c[0]}: código de serviço que não existe na LC 116 (ignorado).")
+            continue
+        limpo = lambda v: "" if v in ("—", "-") else v
+        nbs, comp = so_digitos(limpo(c[3])), so_digitos(limpo(c[2]))
+        if nbs and len(nbs) != 9:
+            d["problemas"].append(f"{c[0]}: NBS {c[3]} inválido (precisa de 9 dígitos); ficou em branco.")
+            nbs = ""
+        if comp and len(comp) > 3:
+            comp = comp[-3:]
+        ret = limpo(c[6]).lower()
+        pis = so_digitos(limpo(c[7]))[:2] or "00"
+        d["codigos"][cod] = {"complementar": comp.zfill(3) if comp else "", "nbs": nbs, "municipio": limpo(c[5])[:80],
+                             "iss_retido": "sim" if ret.startswith("s") else "não", "pis_cofins": pis,
+                             "descricao": texto_portal(limpo(c[8]))[:1000]}
+    d["ibs"] = {}
+    if "## IBS/CBS" in t:
+        bloco = t.split("## IBS/CBS", 1)[1].split("\n## ", 1)[0]
+        for rot, k in (("Compra governamental", "compra_gov"), ("Destinatário é o próprio adquirente", "dest_adquirente"),
+                       ("MEI preenche IBS/CBS", "mei_preenche")):
+            v = _sim_nao((re.search(rf"^-\s*{rot}:\s*(.+)$", bloco, re.M | re.I) or [None, ""])[1])
+            if v:
+                d["ibs"][k] = v
+        ap = (re.search(r"^-\s*Regime de apuração no Simples:\s*([123])\b", bloco, re.M | re.I) or [None, ""])[1]
+        if ap:
+            d["ibs"]["apuracao_sn"] = ap
+        for l in bloco.splitlines():
+            c = [x.strip() for x in l.strip().strip("|").split("|")]
+            if len(c) != 4 or not re.fullmatch(r"\d{2}\.\d{2}\.\d{2}", c[0]):
+                continue
+            cod = so_digitos(c[0])
+            cst, cls, ind = (so_digitos(x) for x in c[1:])
+            if (cls and len(cls) != 6) or (ind and len(ind) != 6) or (cst and len(cst) != 3) or (cst and cls and cst != cls[:3]):
+                d["problemas"].append(f"{c[0]}: IBS/CBS inválido (CST 3 números, cClassTrib e indicador 6; o CST são os 3 primeiros do cClassTrib); ignorado.")
+                continue
+            if cod in d["codigos"]:
+                d["codigos"][cod].update({k: v for k, v in (("cst", cst or cls[:3]), ("cclasstrib", cls), ("indop", ind)) if v})
+            else:
+                d["problemas"].append(f"{c[0]}: IBS/CBS de um serviço que não está na tabela de serviços (ignorado).")
+    d["observacoes"] = []
+    if "Indicação de parametrização" not in t:
+        d["problemas"].append("O arquivo parece incompleto (colado pela metade?): falta o fim do padrão. Confira o que entra "
+                              "abaixo ou peça o arquivo de novo.")
+    if "## Observações prontas" in t:
+        bloco = t.split("## Observações prontas", 1)[1].split("\n## ", 1)[0]
+        for l in bloco.splitlines():
+            l = l.strip()
+            if l.startswith("- ") and len(d["observacoes"]) < OBS_MAX:
+                o = " ".join(texto_portal(l[2:]).split())[:500]
+                if re.search(r"\b(senha|password|certificado|pfx|pin|token|c[oó]digo de acesso|gov\.?br)\b", o, re.I):
+                    d["problemas"].append("Uma linha com senha/certificado/acesso foi ignorada: o padrão nunca leva isso.")
+                    continue
+                if o and o != "—":
+                    d["observacoes"].append(o)
+    if not d["codigos"] and not d["observacoes"]:
+        raise ValueError("Não achei nenhum serviço na tabela do padrão.")
+    return d
+
+
+def modelo_importar_md(cnpj, texto, aplicar=False, codigos=None):
+    """Lê o padrão (.md) do contador: mostra o resumo, compara com a empresa e só grava com aplicar=True."""
+    e = empresa(cnpj)
+    d = _ler_padrao_md(texto)
+    motivos, outra = [], bool(d["cnpj"]) and d["cnpj"] != e["cnpj"]
+    if outra:
+        motivos.append(f"O padrão foi feito para {d['empresa'] or 'outra empresa'} ({doc_fmt(d['cnpj'])}), não para "
+                       f"{e.get('fantasia') or e.get('razao') or doc_fmt(e['cnpj'])}.")
+    reg = regime_de(e)
+    if d["regime"] and reg and _sem_acento(d["regime"]).lower() != _sem_acento(reg).lower():
+        motivos.append(f"Regime diferente: o padrão é {d['regime']}, esta empresa é {reg}.")
+    meus = {so_digitos(x.split(" ")[0]).zfill(7) for x in cnaes_de(e)}
+    if outra and d["cnaes"] and meus and not (set(d["cnaes"]) & meus):
+        motivos.append("Nenhum CNAE em comum com esta empresa.")
+    servs = []
+    for cod, v in d["codigos"].items():
+        rec = recomendacao_servico(e, cod)
+        cmb = nbs_combina(cod, v["nbs"]) if v["nbs"] else None
+        servs.append({"codigo": _cod_fmt(cod), "nome": nome_servico_portal(cod), **v, "nbs_fmt": nbs_fmt(v["nbs"]) if v["nbs"] else "",
+                      "nbs_nome": nome_nbs(v["nbs"]), "recomendacao": rec.get("status"), "motivo": rec.get("motivo", ""),
+                      "nbs_combina": cmb, "ja_tem": cod in modelo_empresa(e["cnpj"])["codigos"]})
+        if rec.get("status") == "fora":
+            motivos.append(f"{_cod_fmt(cod)}: {rec.get('motivo')}.")
+    serve = not motivos
+    r = {"ok": True, "padrao": {k: d[k] for k in ("cnpj", "empresa", "regime", "cnaes", "aliquota", "aliquota_mes", "feito_por", "validado")},
+         "observacoes": d["observacoes"], "ibs": d.get("ibs") or {},
+         "servicos": servs, "problemas": d["problemas"], "outra_empresa": outra, "serve": serve, "motivos": motivos,
+         "conclusao": ("Este padrão parece servir para esta empresa." if serve else
+                       "Indicativo de que este padrão pode não servir para esta empresa: " + " ".join(motivos) +
+                       " Sugiro consultar o seu contador ou responsável técnico para que ele faça a parametrização "
+                       "certa e mande um novo arquivo. Você pode absorver mesmo assim."),
+         "aviso_tecnico": AVISO_TECNICO}
+    if aplicar:
+        escolhidos = {so_digitos(c) for c in (d["codigos"].keys() if codigos is None else codigos) if so_digitos(c)}
+        campos = {c: v for c, v in d["codigos"].items() if c in escolhidos}
+        for c, v in campos.items():
+            campos[c] = {**v, "complementares": None}
+        if campos:
+            modelo_salvar(e["cnpj"], codigos={c: {k: x for k, x in v.items() if k != "complementares"} for c, v in campos.items()})
+        if d.get("ibs") and (codigos is None or "ibs" in codigos):
+            ibs_config_salvar(e["cnpj"], d["ibs"])
+        if d["observacoes"] and (codigos is None or "observacoes" in codigos):
+            atuais = modelo_empresa(e["cnpj"]).get("observacoes") or []
+            observacoes_salvar(e["cnpj"], (atuais + d["observacoes"])[:OBS_MAX])
+        with _MOD_TRAVA:
+            m = modelo_empresa(e["cnpj"])
+            for c in campos:
+                m["codigos"][c]["origem"] = "padrão importado" + (" (declarado validado por quem mandou)" if d["validado"] else "")
+            if d["aliquota"] and reg == "Simples Nacional" and not outra:
+                _aliq_fixar(m, d["aliquota_mes"], d["aliquota"], "padrão importado")
+            _modelo_gravar(e["cnpj"], m)
+        r["aplicados"] = [_cod_fmt(c) for c in campos]
+    return r
+
+
+def modelo_precadastro(cnpj):
+    """Sugestão de padrão pelo CNAE (código + NBS indicado) para os serviços que a empresa ainda não tem. Não grava."""
+    e = empresa(cnpj)
+    tem = modelo_empresa(e["cnpj"])["codigos"]
+    out = []
+    for x in cnaes_de(e):
+        subs, _ = REF_CNAE.get(so_digitos(x.split(" ")[0]).zfill(7), ([], ""))
+        for sb in subs:
+            cod = sb if len(sb) == 6 else sb + "01"
+            if cod in tem or any(o["codigo"] == _cod_fmt(cod) for o in out):
+                continue
+            ind = nbs_indicados(e, cod, 3)
+            mun = f"{e.get('municipio') or ''}/{e.get('uf') or ''}".strip("/")
+            comps = complementar_opcoes(e, mun, _cod_fmt(cod))[:3]
+            out.append({"codigo": _cod_fmt(cod), "nome": nome_servico_portal(cod), "cnae": _cnae_fmt(x), "municipio": mun,
+                        "complementar": so_digitos(comps[0].split(" - ")[0])[-3:] if comps else "", "complementares": comps,
+                        "nbs": ind[0]["codigo"] if ind else "", "nbs_fmt": ind[0]["fmt"] if ind else "",
+                        "nbs_nome": ind[0]["nome"] if ind else "", "nbs_opcoes": ind})
+    return {"ok": True, "sugestoes": out, "aviso_tecnico": AVISO_TECNICO}
 
 
 def modelo_importar_xml(cnpj, conteudo):
@@ -2860,10 +4407,10 @@ def modelo_importar_xml(cnpj, conteudo):
         c = _campos_da_nota(n)
         m["codigos"][cod] = {**m["codigos"].get(cod, {}), **{k: v for k, v in c.items() if v or k in CAMPOS_MODELO},
                              "n": int(m["codigos"].get(cod, {}).get("n") or 0) + 1, "ultimo_mes": n["mes"], "origem": "XML importado"}
-        if n["aliquota_sn"]:
-            m.setdefault("aliquotas", {})[n["mes"] or time.strftime("%Y-%m")] = n["aliquota_sn"]
-            if (n["mes"] or "") >= (m.get("aliquota_sn") or {}).get("mes", ""):
-                m["aliquota_sn"] = {"valor": n["aliquota_sn"], "mes": n["mes"], "fonte": "XML importado"}
+        mes_x = n["mes"] or time.strftime("%Y-%m")
+        if n["aliquota_sn"] and not _aliq_da_nota(m, mes_x, n["aliquota_sn"], f"XML importado (nota nº {n.get('numero') or '?'})") \
+                and not _aliq_fixada(m, mes_x) and mes_x >= (m.get("aliquota_sn") or {}).get("mes", ""):
+            m["aliquota_sn"] = {"valor": n["aliquota_sn"], "mes": mes_x, "fonte": "XML importado"}
         if n["chave"]:
             m["lidas"] = sorted(set(m.get("lidas", [])) | {n["chave"]})[-1500:]
         _modelo_gravar(e["cnpj"], m)
@@ -2937,7 +4484,7 @@ def opcoes_modelos(e):
             return f"sem uso desde {um}"
         return ""
     for d, v in sorted(m["codigos"].items(), key=lambda kv: (kv[1].get("ultimo_mes") or "", int(kv[1].get("n") or 0)), reverse=True):
-        lista.append({"codigo": _cod_fmt(d), "nome": LC116.get(d[:2], ""), "tipo": "aprendido", "n": v.get("n", 0),
+        lista.append({"codigo": _cod_fmt(d), "nome": nome_servico(d), "tipo": "aprendido", "n": v.get("n", 0),
                       "ultimo_mes": v.get("ultimo_mes", ""), "origem": v.get("origem", ""), "antigo": antigo(v),
                       "campos": {"servico": _cod_fmt(d), "complementar": v.get("complementar", ""), "nbs": v.get("nbs", ""),
                                  "municipio_prestacao": v.get("municipio", ""), "iss_retido": v.get("iss_retido") or "não",
@@ -2946,14 +4493,337 @@ def opcoes_modelos(e):
     for c in [so_digitos(x.split(" ")[0]).zfill(7) for x in cnaes_de(e)]:
         subs, nbs = REF_CNAE.get(c, ([], ""))
         for s in subs:
-            if s not in ja:
-                ja.add(s)
-                lista.append({"codigo": f"{s[:2]}.{s[2:]}.01", "nome": LC116.get(s[:2], ""), "tipo": "permitido", "n": 0,
-                              "campos": {"servico": f"{s[:2]}.{s[2:]}.01", "nbs": nbs if nbs and s == subs[0] else ""}})
+            if s[:4] not in ja:
+                ja.add(s[:4])
+                cod = _cod_fmt(s if len(s) == 6 else s + "01")
+                lista.append({"codigo": cod, "nome": nome_servico(s), "tipo": "permitido", "n": 0,
+                              "campos": {"servico": cod, "nbs": nbs if nbs and s == subs[0] else ""}})
     al = (m.get("aliquota_sn") or {}) if regime_de(e) == "Simples Nacional" else {}
     return {"modelos": lista, "aliquota_sn": al.get("valor", ""), "aliquota_mes": al.get("mes", ""),
             "aliquota_fonte": al.get("fonte", ""), "aliquotas": (m.get("aliquotas") or {}) if al else {},
             "pendentes": len(m.get("pendentes", [])), "aprendido": bool(m["codigos"])}
+
+
+ARQ_COMP_EXIGIDO = DADOS / "complementar_exigido.json"
+
+
+def complementar_exigido_gravar(mun, servico, ops):
+    """O portal barrou por falta de complementar: guarda município + item (e as opções) para o validador avisar antes.
+    Não tem dado de cliente: só município, código do serviço e a lista pública do portal."""
+    item = so_digitos(servico)[:6]
+    if not mun or len(item) < 4:
+        return
+    try:
+        d = _ler(ARQ_COMP_EXIGIDO, {})
+        d[f"{_sem_acento(mun)}|{item}"] = {"mun": mun, "ops": list(ops or [])[:300], "em": time.strftime("%d/%m/%Y %H:%M")}
+        DADOS.mkdir(exist_ok=True); _gravar(ARQ_COMP_EXIGIDO, d)
+    except Exception:
+        pass
+
+
+def complementar_exigido(mun, servico):
+    item = so_digitos(servico)[:6]
+    try:
+        d = _ler(ARQ_COMP_EXIGIDO, {})
+    except Exception:
+        return None
+    return d.get(f"{_sem_acento(mun or '')}|{item}")
+
+
+def complementar_opcoes(e, mun, servico):
+    """Opções de complementar que o portal mostrou para município + serviço, as que combinam com o CNAE primeiro."""
+    ex = complementar_exigido(mun, servico) or {}
+    ops = list(ex.get("ops") or [])
+    if not ops:
+        d6 = so_digitos(servico)[:6]
+        ops = [f"{_cod_fmt(d6)}.{c} - {n}" for c, n in sorted(complementares_portal(mun, servico).items())]
+    if not ops:
+        return []
+    txt = " ".join([str((e or {}).get("cnae") or "")] + [str(x) for x in ((e or {}).get("cnaes_sec") or [])])
+    pal = {w for w in re.findall(r"[a-z]{4,}", _sem_acento(txt).lower())
+           if w not in ("servicos", "servico", "outros", "outras", "exceto", "atividades", "comercio", "varejista", "atacadista")}
+    def nota(o):
+        w = set(re.findall(r"[a-z]{4,}", _sem_acento(o).lower()))
+        return -len({a for a in pal for b in w if a[:5] == b[:5]})
+    return sorted(ops, key=nota)  # sorted é estável: empate mantém a ordem do portal
+
+
+def casar_servico(e, servico, mun=""):
+    """Código de serviço → NBS e complementar indicados (o padrão da empresa primeiro, depois a tabela oficial e a lista
+    do portal ordenada pelo CNAE). Só indica: a pessoa pode digitar outro por conta e risco."""
+    d6 = so_digitos(servico)[:6]
+    if len(d6) == 4:
+        d6 = _cod6(servico) or d6 + "01"
+    if len(d6) != 6 or not item_existe(d6):
+        return {"servico": "", "nbs": "", "complementar": "", "nbs_lista": [], "comp_lista": []}
+    mun = mun or _local("", e)
+    pad = (modelo_empresa(e["cnpj"])["codigos"].get(d6) or {}) if e.get("cnpj") else {}
+    nbs_l = nbs_indicados(e, d6, 8)
+    comp_l = complementar_opcoes(e, mun, _cod_fmt(d6))[:40]
+    comp_pad = ((pad.get("complementares") or {}).get(_sem_acento(mun)) or pad.get("complementar") or "")
+    nbs = pad.get("nbs") or (nbs_l[0]["codigo"] if nbs_l else "")
+    comp = comp_pad or (so_digitos(comp_l[0].split(" - ")[0])[-3:] if comp_l else "")
+    aliq = ""
+    if e.get("cnpj") and regime_de(e) == "Simples Nacional":
+        aliq = (modelo_empresa(e["cnpj"]).get("aliquota_sn") or {}).get("valor", "")
+    return {"servico": _cod_fmt(d6), "nbs": nbs, "nbs_fmt": nbs_fmt(nbs) if nbs else "", "nbs_nome": nome_nbs(nbs),
+            "complementar": comp, "do_padrao": bool(pad), "municipio": mun, "aliquota": aliq,
+            "nbs_lista": [{"fmt": x["fmt"], "nome": x["nome"]} for x in nbs_l],
+            "comp_lista": [{"cod": so_digitos(o.split(" - ")[0])[-3:], "nome": " - ".join(o.split(" - ")[1:])[:90]} for o in comp_l]}
+
+
+def complementar_no_municipio(mun):
+    """Alguma empresa já usou complementar neste município (em qualquer serviço)?"""
+    alvo = _sem_acento(mun or "")
+    if not alvo:
+        return False
+    for m in modelos_todos().values():
+        for v in (m.get("codigos") or {}).values():
+            comps = dict(v.get("complementares") or {})
+            if v.get("complementar") and v.get("municipio"):
+                comps.setdefault(_sem_acento(v["municipio"]), v["complementar"])
+            if comps.get(alvo):
+                return True
+    return False
+
+
+def complementar_conhecido(mun, servico):
+    """O município costuma exigir Código Complementar para este item? (aprende com as notas de TODAS as empresas)"""
+    alvo, item = _sem_acento(mun or ""), so_digitos(servico)[:4]
+    if not alvo or len(item) < 4:
+        return None
+    for m in modelos_todos().values():
+        for cod, v in (m.get("codigos") or {}).items():
+            if not cod.startswith(item):
+                continue
+            comps = dict(v.get("complementares") or {})
+            if v.get("complementar") and v.get("municipio"):
+                comps.setdefault(_sem_acento(v["municipio"]), v["complementar"])
+            if comps.get(alvo):
+                return {"mun": mun, "item": f"{item[:2]}.{item[2:]}", "comp": comps[alvo]}
+    return None
+
+
+# ---------- IBS/CBS (1.10.1): campos que o portal exige com "Preencher IBS/CBS = Sim" ----------
+# ESPARTANO-AUTORIA: Márcio Felipe Barros Medeiros · https://github.com/MS016563O-FelipeBarros · distribuído de forma gratuita
+# Pessoas: EhCompraGovernamental, DestinatarioEhOAdquirente (e, no Simples, SimplesNacional_RegimeApuracaoTributosSN).
+# Serviço: CST (ServicoPrestado_CodigoSituacaoTributaria), cClassTrib (…CodigoClassificacaoTributaria, carrega depois do
+# CST) e indicador da operação (ServicoPrestado_CodigoIndOp). Indicação pela base oficial (Anexo VIII); a pessoa decide.
+_IBS = {}
+CAMPOS_IBS = ("cst", "cclasstrib", "indop")
+IBS_FICHA = ("ibs_cbs", "compra_gov", "dest_adquirente", "apuracao_sn", "cst", "cclasstrib", "indop")
+IBS_FONTE = ("Ato Conjunto RFB/CGIBS nº 7/2026: NFS-e com IBS/CBS obrigatória para o regime regular desde 01/10/2026 "
+             "(serviços do ISS) e, para optantes do Simples Nacional, a partir de 01/01/2027 (serviços do ISS).")
+
+
+def tabela_ibs():
+    """Anexo VIII (item × NBS × indOp × cClassTrib) e as listas do portal (indicador e classificação), lidos uma vez."""
+    if not _IBS:
+        corr, ind, cls = {}, {}, {}
+        def linhas(arq):
+            try:
+                return (BASE / P_PARAM / arq).read_text(encoding="utf-8-sig").splitlines()
+            except OSError:
+                return []
+        for l in linhas("Tabela LC 116 x NBS x IndOp x cClassTrib.csv"):
+            p = l.split(";")
+            if len(p) >= 4 and re.fullmatch(r"\d{2}\.\d{2}", p[0].strip()):
+                corr.setdefault(p[0].strip(), []).append((so_digitos(p[1]), so_digitos(p[2]), so_digitos(p[3])))
+        for l in linhas("Indicador da operação do portal.csv"):
+            a, _, b = l.partition(";")
+            if re.fullmatch(r"\d{6}", a.strip()):
+                ind[a.strip()] = b.strip()
+        for l in linhas("Classificação tributária IBS-CBS do portal.csv"):
+            p = l.split(";")
+            if len(p) >= 3 and re.fullmatch(r"\d{6}", p[1].strip()):
+                cls[p[1].strip()] = {"cst": p[0].strip(), "nome": ";".join(p[2:]).strip()}
+        _IBS.update(corr=corr, ind=ind, cls=cls)
+    return _IBS
+
+
+def ibs_regra(regime, competencia=""):
+    """Preencher IBS/CBS na NFS-e? True/False, ou None quando não há fonte oficial clara (a pessoa/contador decide)."""
+    m = re.search(r"(\d{4})", str(competencia or ""))
+    ano = int(m.group(1)) if m else datetime.now().year
+    if regime in ("Lucro Presumido / Real",):
+        return {"preencher": True, "motivo": "Regime regular: NFS-e com IBS/CBS desde 01/10/2026. " + IBS_FONTE}
+    if regime == "Simples Nacional":
+        if ano <= 2026:
+            return {"preencher": False, "motivo": "Simples com competência em 2026: Preencher IBS/CBS = Não."}
+        return {"preencher": True, "motivo": "Simples a partir de 01/01/2027: Preencher IBS/CBS = Sim. " + IBS_FONTE}
+    if regime == "MEI":
+        if ano <= 2026:
+            return {"preencher": False, "motivo": "MEI com competência em 2026: Preencher IBS/CBS = Não."}
+        return {"preencher": None, "motivo": "MEI a partir de 2027: não achei fonte oficial clara sobre preencher IBS/CBS na "
+                "NFS-e. Confirme com o contador e marque em Modelos de emissão → IBS/CBS."}
+    return {"preencher": None, "motivo": "Regime não informado: confirme o regime da empresa."}
+
+
+def ibs_indicar(servico, nbs=""):
+    """Indicador da operação e cClassTrib indicados pelo Anexo VIII para o serviço (e o NBS, se houver)."""
+    t = tabela_ibs()
+    d = _cod6(servico)
+    it = f"{d[:2]}.{d[2:4]}" if d else ""
+    nb = so_digitos(nbs)
+    linhas = t["corr"].get(it, [])
+    if nb:
+        com_nbs = [x for x in linhas if x[0] == nb]
+        linhas = com_nbs or linhas
+    conta = lambda i: [c for c, _ in sorted(((c, sum(1 for x in linhas if x[i] == c)) for c in dict.fromkeys(x[i] for x in linhas)), key=lambda z: -z[1])]
+    ind = [{"codigo": c, "nome": t["ind"].get(c, "")} for c in conta(1)]
+    cls = [{"codigo": c, "cst": c[:3], "nome": (t["cls"].get(c) or {}).get("nome", "")} for c in conta(2)]
+    return {"item": it, "por_nbs": bool(nb and any(x[0] == nb for x in t["corr"].get(it, []))), "indop": ind, "cclasstrib": cls,
+            "fonte": "Anexo VIII da NFS-e (base oficial da Receita Federal). Indicação: confirme com o contador."}
+
+
+def ibs_config(cnpj):
+    return dict(modelo_empresa(so_digitos(cnpj)).get("ibs") or {})
+
+
+def ibs_config_salvar(cnpj, dados):
+    """Respostas da empresa para o IBS/CBS (valem para todas as notas, dá para mudar na ficha): compra governamental,
+    destinatário é o adquirente, regime de apuração no Simples e, no MEI, se preenche IBS/CBS a partir de 2027."""
+    e = empresa(cnpj)
+    ok = {"compra_gov": ("sim", "não", ""), "dest_adquirente": ("sim", "não", ""), "apuracao_sn": ("1", "2", "3", ""), "mei_preenche": ("sim", "não", "")}
+    novo = {}
+    for k, v in (dados or {}).items():
+        if k not in ok:
+            continue
+        v = _sim_nao(v) if k in ("compra_gov", "dest_adquirente", "mei_preenche") else str(v or "").strip()[:1]
+        if v not in ok[k] or (not v and str(dados[k] or "").strip()):
+            raise ValueError(f"Valor inválido para {k}: {dados[k]}")
+        novo[k] = v
+    with _MOD_TRAVA:
+        m = modelo_empresa(e["cnpj"])
+        m["ibs"] = {**(m.get("ibs") or {}), **novo}
+        _modelo_gravar(e["cnpj"], m)
+    return {"ok": True, "ibs": m["ibs"]}
+
+
+def _sim_nao(v):
+    t = _sem_acento(str(v or "")).strip().lower()
+    return "sim" if t in ("sim", "s", "1", "true", "yes") else "não" if t in ("nao", "n", "0", "false", "no") else ""
+
+
+def ibs_completar(e, ficha):
+    """Preenche os campos de IBS/CBS da ficha que ficaram em branco: regra do regime, respostas da empresa, padrão do
+    serviço e, se o Anexo VIII só indicar uma opção, ela. Devolve os campos preenchidos."""
+    usados = []
+    regra = ibs_regra(regime_de(e), ficha.get("competencia"))
+    cfg = ibs_config(e["cnpj"])
+    if not _sim_nao(ficha.get("ibs_cbs")):
+        pre = regra["preencher"]
+        if pre is None and regime_de(e) == "MEI" and cfg.get("mei_preenche"):
+            pre = cfg["mei_preenche"] == "sim"
+        if pre is not None:
+            ficha["ibs_cbs"] = "sim" if pre else "não"
+    if _sim_nao(ficha.get("ibs_cbs")) != "sim":
+        return usados
+    for k in ("compra_gov", "dest_adquirente"):
+        if not _sim_nao(ficha.get(k)) and cfg.get(k):
+            ficha[k] = cfg[k]
+            usados.append({"compra_gov": "compra governamental", "dest_adquirente": "destinatário"}[k])
+    if regime_de(e) == "Simples Nacional" and not str(ficha.get("apuracao_sn") or "").strip() and cfg.get("apuracao_sn"):
+        ficha["apuracao_sn"] = cfg["apuracao_sn"]
+    v = modelo_empresa(e["cnpj"])["codigos"].get(_cod6(ficha.get("servico"))) or {}
+    for k in CAMPOS_IBS:
+        if not str(ficha.get(k) or "").strip() and v.get(k):
+            ficha[k] = v[k]
+            usados.append({"cst": "CST", "cclasstrib": "cClassTrib", "indop": "indicador da operação"}[k])
+    ind = ibs_indicar(ficha.get("servico"), ficha.get("nbs"))
+    if not str(ficha.get("indop") or "").strip() and len(ind["indop"]) == 1:
+        ficha["indop"] = ind["indop"][0]["codigo"]
+        usados.append("indicador da operação (único indicado)")
+    if not str(ficha.get("cclasstrib") or "").strip() and len(ind["cclasstrib"]) == 1:
+        ficha["cclasstrib"] = ind["cclasstrib"][0]["codigo"]
+        usados.append("cClassTrib (único indicado)")
+    if not str(ficha.get("cst") or "").strip() and re.fullmatch(r"\d{6}", str(ficha.get("cclasstrib") or "")):
+        ficha["cst"] = str(ficha["cclasstrib"])[:3]
+    return usados
+
+
+def ibs_validar(e, f):
+    """Erros e avisos do IBS/CBS na ficha: barra ANTES de abrir o portal o que ele exigiria."""
+    erros, avisos = [], []
+    regime = regime_de(e)
+    regra = ibs_regra(regime, f.get("competencia"))
+    marcado = _sim_nao(f.get("ibs_cbs"))
+    if not marcado:
+        if regra["preencher"] is None:
+            erros.append(regra["motivo"])
+        return erros, avisos
+    if regra["preencher"] is not None and (marcado == "sim") != regra["preencher"]:
+        avisos.append(f"Preencher IBS/CBS = {marcado.capitalize()}, mas a regra indica {'Sim' if regra['preencher'] else 'Não'}: {regra['motivo']}")
+    if marcado != "sim":
+        return erros, avisos
+    t = tabela_ibs()
+    nomes = {"compra_gov": "compra governamental (sim/não)", "dest_adquirente": "o destinatário é o próprio adquirente? (sim/não)"}
+    for k, rot in nomes.items():
+        if not _sim_nao(f.get(k)):
+            erros.append(f"IBS/CBS: falta responder {rot}.")
+    if regime == "Simples Nacional" and str(f.get("apuracao_sn") or "") not in ("1", "2", "3"):
+        erros.append("IBS/CBS: falta o regime de apuração no Simples (1 = tudo pelo Simples, o normal; 2 = ISS por fora). Confirme com o contador.")
+    cst, cls, ind = (so_digitos(f.get(k)) for k in CAMPOS_IBS)
+    if not cls:
+        erros.append("IBS/CBS: falta o cClassTrib (classificação tributária, 6 números). Veja os indicados para o serviço.")
+    elif len(cls) != 6:
+        erros.append(f"IBS/CBS: cClassTrib {f.get('cclasstrib')} inválido (são 6 números, ex.: 000001).")
+    elif t["cls"] and cls not in t["cls"]:
+        avisos.append(f"cClassTrib {cls} não está na lista do portal lida em 12/2026: confira.")
+    if cst and len(cst) != 3:
+        erros.append(f"IBS/CBS: CST {f.get('cst')} inválido (são 3 números, ex.: 000).")
+    elif cls and len(cls) == 6 and cst and cst != cls[:3]:
+        erros.append(f"IBS/CBS: o CST {cst} não combina com o cClassTrib {cls} (o CST são os 3 primeiros números: {cls[:3]}).")
+    if not ind:
+        erros.append("IBS/CBS: falta o indicador da operação (6 números). Veja os indicados para o serviço.")
+    elif len(ind) != 6 or (t["ind"] and ind not in t["ind"]):
+        erros.append(f"IBS/CBS: indicador da operação {f.get('indop')} não existe na lista do portal.")
+    if f.get("servico") and len(cls) == 6 and len(ind) == 6:
+        sug = ibs_indicar(f["servico"], f.get("nbs"))
+        if sug["indop"] and ind not in [x["codigo"] for x in sug["indop"]]:
+            avisos.append(f"Indicador da operação {ind} fora do indicado no Anexo VIII para {_cod_fmt(_cod6(f['servico']))} (indicação; confirme com o contador).")
+        if sug["cclasstrib"] and cls not in [x["codigo"] for x in sug["cclasstrib"]]:
+            avisos.append(f"cClassTrib {cls} fora do indicado no Anexo VIII para {_cod_fmt(_cod6(f['servico']))} (indicação; confirme com o contador).")
+    return erros, avisos
+
+
+def valores_validar(regime, f, valor):
+    """Etapa Valores (mapeada no portal em 22/12/2026): retenções federais (IRRF, CSLL, CP), descontos, PIS/COFINS,
+    suspensão do ISS e benefício municipal. O que o Espartano ainda não sabe preencher é barrado aqui, antes do portal."""
+    erros, avisos = [], []
+    tot = 0.0
+    for k, rot in (("valor_irrf", "IRRF retido"), ("valor_csll", "CSLL retida"), ("valor_cp", "Contribuição previdenciária retida"),
+                   ("desc_incond", "Desconto incondicionado"), ("desc_cond", "Desconto condicionado")):
+        txt = str(f.get(k) or "").strip()
+        if not txt:
+            continue
+        v = _num_br(txt)
+        if v < 0 or not re.fullmatch(r"[\d.,\s]+", txt):
+            erros.append(f"{rot}: valor inválido ({txt}).")
+            continue
+        if valor and v > valor:
+            erros.append(f"{rot} de R$ {_valor_br(v)} maior que o valor da nota.")
+        if k.startswith("valor_"):
+            tot += v
+            if regime in ("MEI", "Simples Nacional") and v:
+                avisos.append(f"{rot} numa empresa {regime}: retenção incomum. Confirme com o contador.")
+    if valor and tot > valor:
+        erros.append("As retenções somam mais que o valor da nota.")
+    pc_txt = str(f.get("pis_cofins") or "").strip()
+    m_pc = re.fullmatch(r"(\d{1,2})(\s*-\s*\D.*)?", pc_txt)  # "00", "1", "00 - Nenhum"
+    pc = m_pc.group(1) if m_pc else ""
+    if pc_txt and not m_pc:
+        erros.append(f"PIS/COFINS inválido: \"{pc_txt[:20]}\". Use a situação tributária com 2 números (ex.: 00 - Nenhum).")
+    if pc and pc.zfill(2) != "00" and regime in ("MEI", "Simples Nacional"):
+        avisos.append(f"PIS/COFINS {pc.zfill(2)} numa empresa {regime} (no Simples o normal é 00 - Nenhum). Confirme com o contador.")
+    for k, rot in (("iss_suspensao", "suspensão da exigibilidade do ISS"), ("beneficio_municipal", "benefício municipal")):
+        if _sim_nao(f.get(k)) == "sim":
+            erros.append(f"Nota com {rot}: o portal abre campos que o Espartano ainda não preenche. Emita esta nota direto no portal.")
+    if regime == "Lucro Presumido / Real":
+        avisos.append("Lucro Presumido / Real: o Espartano ainda não foi testado no portal com empresa deste regime. Confira tudo na revisão.")
+    if regime == "Lucro Presumido / Real" and not pc:
+        avisos.append("Lucro Presumido / Real: informe a situação do PIS/COFINS (o contador diz qual).")
+    return erros, avisos
 
 
 def completar_ficha(e, ficha):
@@ -2969,6 +4839,8 @@ def completar_ficha(e, ficha):
                 ficha["complementar"] = comp
                 usados.append("complementar")
             v = {**v, "complementar": ""}
+        if not ficha.get("pis_cofins") and v.get("pis_cofins") and "pis_cofins" in ficha:
+            ficha["pis_cofins"] = v["pis_cofins"]
         for k_f, k_m in (("complementar", "complementar"), ("nbs", "nbs"), ("municipio_prestacao", "municipio")):
             if not ficha.get(k_f) and v.get(k_m):
                 ficha[k_f] = v[k_m]
@@ -2980,10 +4852,15 @@ def completar_ficha(e, ficha):
     if not ficha.get("aliquota_iss") and al and regime_de(e) == "Simples Nacional":
         ficha["aliquota_iss"] = al
         usados.append("alíquota do Simples")
+    try:
+        usados += ibs_completar(e, ficha)
+    except Exception as erro:
+        print("IBS/CBS:", erro)
     return usados
 
 
 # ---------- base do que cada CNAE recomenda (não bloqueia: só recomenda e avisa) ----------
+# ESPARTANO-AUTORIA: Márcio Felipe Barros Medeiros · https://github.com/MS016563O-FelipeBarros · distribuído de forma gratuita
 def recomendacao_servico(e, codigo):
     """'recomendado' (histórico/modelo ou combina com o CNAE) ou 'fora' (com o motivo). Nunca bloqueia: a pessoa decide."""
     d = _cod6(codigo)
@@ -3017,9 +4894,373 @@ def base_cnae(e):
             barreiras.append("MEI: só as ocupações permitidas ao MEI; ISS fixo no DAS (sem alíquota e sem retenção)")
         elif regime == "Simples Nacional":
             barreiras.append("Simples: informar a alíquota do mês; IBS/CBS = Não em 2026")
-        out[c] = {"descricao": x, "itens": itens, "subitens": [f"{s[:2]}.{s[2:]}" for s in subs], "nbs_sugerido": nbs,
+        out[c] = {"descricao": x, "itens": itens, "subitens": [f"{s[:2]}.{s[2:4]}" + (f".{s[4:]}" if len(s) == 6 else "") for s in subs], "nbs_sugerido": nbs,
                   "barreiras": barreiras}
     return {"regime": regime, "cnaes": out}
+
+
+AVISO_TECNICO = ("Indicação do Espartano, não regra. As sugestões de código de serviço, complementar e NBS seguem o CNAE "
+                 "e a tabela oficial (LC 116 x NBS), mas podem ser ignoradas e ajustadas. Antes de parametrizar ou emitir, "
+                 "confirme com o seu contador, administrador ou responsável técnico: a nota deve seguir a orientação "
+                 "técnica dele, para evitar multas e autuações da Receita e do município.")
+_NBS = {}
+NBS_PALAVRAS_FRACAS = {"servicos", "servico", "outros", "outras", "exceto", "classificados", "subposicoes", "anteriores",
+                       "posicoes", "itens", "inclusive", "atividades", "geral", "para", "como", "pelo", "pela", "sobre"}
+
+
+def tabela_nbs():
+    """Tabela oficial item da LC 116 x NBS (3 - Parametrização/Tabela NBS x LC 116.csv), lida uma vez."""
+    if not _NBS:
+        por_item, desc, itens = {}, {}, {}
+        try:
+            linhas = (BASE / P_PARAM / "Tabela NBS x LC 116.csv").read_text(encoding="utf-8-sig").splitlines()
+        except OSError:
+            linhas = []
+        for l in linhas:
+            p = l.split(";")
+            if len(p) < 4 or not re.fullmatch(r"\d{2}\.\d{2}", p[0].strip()):
+                continue
+            it, n9 = p[0].strip(), (so_digitos(p[2]) or so_digitos(p[1]))[:9]
+            if len(n9) != 9:
+                continue
+            if n9 not in por_item.setdefault(it, []):
+                por_item[it].append(n9)
+            desc[n9] = ";".join(p[3:]).strip()
+            if it not in itens.setdefault(n9, []):
+                itens[n9].append(it)
+        portal, cods = {}, {}
+        for arq, alvo in (("Tabela NBS do portal.csv", portal), ("Códigos de tributação nacional do portal.csv", cods)):
+            try:
+                for l in (BASE / P_PARAM / arq).read_text(encoding="utf-8-sig").splitlines():
+                    a, _, b = l.partition(";")
+                    if a[:1].isdigit() and b.strip():
+                        alvo[so_digitos(a)] = b.strip()
+            except OSError:
+                pass
+        desc.update(portal)  # o nome exato do portal vale mais que o da tabela de correlação
+        _NBS.update(item=por_item, desc=desc, itens=itens, ok=bool(por_item), portal=portal, cods=cods)
+    return _NBS
+
+
+_COMP_PORTAL = {}
+
+
+def _mun_chave(mun):
+    return _sem_acento(str(mun or "").split("/")[0]).strip().lower()
+
+
+def complementares_portal(mun, servico):
+    """{código complementar de 3 díg.: nome} que o portal mostrou para município + serviço (arquivo da pasta 3)."""
+    if not _COMP_PORTAL:
+        _COMP_PORTAL["_"] = True
+        try:
+            for l in (BASE / P_PARAM / "Complementares municipais do portal.csv").read_text(encoding="utf-8-sig").splitlines():
+                p = l.split(";")
+                if len(p) >= 4 and re.fullmatch(r"\d{2}\.\d{2}\.\d{2}", p[1].strip()):
+                    _COMP_PORTAL.setdefault((_mun_chave(p[0]), so_digitos(p[1])), {})[so_digitos(p[2])[-3:].zfill(3)] = ";".join(p[3:]).strip()
+        except OSError:
+            pass
+    return _COMP_PORTAL.get((_mun_chave(mun), so_digitos(servico)[:6]), {})
+
+
+def nome_complementar(mun, servico, comp, e=None):
+    c = so_digitos(comp)[-3:].zfill(3) if so_digitos(comp) else ""
+    if not c:
+        return ""
+    nome = complementares_portal(mun, servico).get(c)
+    if nome:
+        return nome
+    for o in complementar_opcoes(e or {}, mun or "", _cod_fmt(so_digitos(servico)[:6])):
+        if so_digitos(o.split(" - ")[0])[-3:] == c:
+            return o.partition(" - ")[2].strip()
+    return ""
+
+
+def avisos_nbs(cnpj, servico, nbs):
+    """Avisos (nunca erros) do NBS: fora da tabela oficial para o serviço ou diferente do padrão da empresa."""
+    out, s6 = [], so_digitos(servico)[:6]
+    if not so_digitos(nbs) or len(s6) < 4:
+        return out
+    try:
+        e = empresa(cnpj)
+    except KeyError:
+        e = {"cnpj": so_digitos(cnpj)}
+    cod = _cod_fmt(s6)
+    if nbs_combina(s6, nbs) is False:
+        n9 = so_digitos(nbs)[:9]
+        todos = nbs_indicados(e, s6, 6)
+        do_padrao = any(x["codigo"] == n9 and x["forca"] == "padrão desta empresa" for x in todos)
+        ind = [x for x in todos if x["codigo"] != n9 and x["combina"] is not False][:3]  # nunca indica o mesmo NBS que acabou de recusar
+        out.append(f"NBS {nbs_fmt(nbs)} ({nome_nbs(nbs) or 'sem nome na tabela'}) não aparece na tabela oficial para o serviço {cod}" +
+                   (" (é o padrão salvo desta empresa)." if do_padrao else ".") +
+                   (" Indicados: " + "; ".join(f"{x['fmt']} {x['nome']}" for x in ind) + "." if ind else "") +
+                   " É só indicação: siga o seu contador.")
+    try:
+        pad = (modelo_empresa(cnpj)["codigos"].get(s6) or {}).get("nbs") or ""
+    except Exception:
+        pad = ""
+    if pad and so_digitos(pad)[:9] != so_digitos(nbs)[:9]:
+        out.append(f"O padrão desta empresa para o serviço {cod} é o NBS {nbs_fmt(pad)} ({nome_nbs(pad) or 'sem nome na tabela'}); "
+                   f"esta ficha usa {nbs_fmt(nbs)}. Confira antes de emitir.")
+    return out
+
+
+def nbs_explicar(nbs, servico=""):
+    """Para que serve o NBS: o grupo dele, se é um "outros" (não classificados) e, para o serviço, o "outros" certo."""
+    t, n = tabela_nbs(), so_digitos(nbs)[:9]
+    if len(n) != 9:
+        return {}
+    nomes = t.get("portal") or t.get("desc") or {}
+    cap = n[:3]
+    irmaos = [(k, v) for k, v in sorted(nomes.items()) if k[:3] == cap and k != n]
+    outros = "não classificad" in (nomes.get(n) or "").lower()
+    def curto(v):
+        v = re.sub(r"^Serviços (de |do |da |dos |das )?", "", v)
+        return v[:60]
+    grupo = f"{cap[0]}.{cap[1:]}"
+    txt = []
+    if outros:
+        txt.append(f"É o \"outros\" do grupo {grupo} (o que não cabe nos códigos vizinhos): não é um genérico para qualquer serviço.")
+    if irmaos:
+        txt.append(f"O grupo {grupo} reúne: " + "; ".join(curto(v) for _, v in irmaos[:8]) + ("…" if len(irmaos) > 8 else "") + ".")
+    its = t.get("itens", {}).get(n, [])
+    if its:
+        txt.append("Na tabela oficial ele aparece nos itens " + ", ".join(its[:8]) + ".")
+    genericos = []
+    s6 = so_digitos(servico)[:6]
+    if len(s6) >= 4:
+        for k in t.get("item", {}).get(f"{s6[:2]}.{s6[2:4]}", []):
+            if "não classificad" in (nomes.get(k) or "").lower():
+                genericos.append({"codigo": k, "fmt": nbs_fmt(k), "nome": nomes.get(k, "")})
+    return {"nbs": nbs_fmt(n), "nome": nomes.get(n, ""), "grupo": grupo, "e_outros": outros, "texto": " ".join(txt),
+            "genericos_do_servico": genericos[:6]}
+
+
+def nome_servico_portal(cod):
+    """Texto do código de tributação nacional exatamente como o portal mostra (lista lida do Emissor Nacional)."""
+    d = so_digitos(cod)[:6]
+    return tabela_nbs().get("cods", {}).get(d) or nome_servico(d)
+
+
+def nbs_no_portal(n):
+    """True/False se o NBS está na lista do portal; None se a lista não foi carregada."""
+    p = tabela_nbs().get("portal")
+    return (so_digitos(n)[:9] in p) if p else None
+
+
+def nbs_fmt(n):
+    d = so_digitos(n)[:9]
+    return f"{d[0]}.{d[1:5]}.{d[5:7]}.{d[7:9]}" if len(d) == 9 else d
+
+
+def nome_nbs(n):
+    return tabela_nbs()["desc"].get(so_digitos(n)[:9], "")
+
+
+def nbs_combina(servico, nbs):
+    """True = o NBS está na tabela oficial para o item do serviço; False = não está; None = sem como saber."""
+    t, c, n = tabela_nbs(), so_digitos(servico)[:6], so_digitos(nbs)[:9]
+    if not t.get("ok") or len(c) < 4 or len(n) != 9:
+        return None
+    lista = t["item"].get(f"{c[:2]}.{c[2:4]}")
+    return None if lista is None else n in lista
+
+
+def nbs_indicados(e, servico, limite=12):
+    """NBS indicados para o serviço, do mais provável para o menos: o padrão aprendido da empresa, o da referência do
+    CNAE e os da tabela oficial do item, ordenados pelas palavras do CNAE e da descrição da empresa. Só indica."""
+    t, c = tabela_nbs(), so_digitos(servico)[:6]
+    if len(c) < 4:
+        return []
+    out, vistos = [], set()
+    def poe(n, forca):
+        n = so_digitos(n)[:9]
+        if len(n) == 9 and n not in vistos:
+            vistos.add(n)
+            out.append({"codigo": n, "fmt": nbs_fmt(n), "nome": nome_nbs(n), "forca": forca,
+                        "combina": nbs_combina(c, n)})
+    try:
+        mod = modelo_empresa(e["cnpj"])["codigos"].get(c) if e and e.get("cnpj") else None
+    except Exception:
+        mod = None
+    if mod and mod.get("nbs"):
+        poe(mod["nbs"], "padrão desta empresa")
+    for x in cnaes_de(e or {}):
+        subs, nbs = REF_CNAE.get(so_digitos(x.split(" ")[0]).zfill(7), ([], ""))
+        if nbs and subs and subs[0][:4] == c[:4] and nbs_combina(c, nbs) is not False:
+            poe(nbs, "indicado para o CNAE")
+    texto = " ".join(cnaes_de(e or {}) + [str((mod or {}).get("descricao") or "")] +
+                     ([nome_servico_portal(c)] * 2 if len(c) == 6 else []))
+    pal = {w for w in re.findall(r"[a-z]{4,}", _sem_acento(texto).lower()) if w not in NBS_PALAVRAS_FRACAS}
+    def nota(n):
+        w = {x for x in re.findall(r"[a-z]{4,}", _sem_acento(t["desc"].get(n, "")).lower()) if x not in NBS_PALAVRAS_FRACAS}
+        return -len({a for a in pal for b in w if a[:5] == b[:5]})
+    for n in sorted(t.get("item", {}).get(f"{c[:2]}.{c[2:4]}", []), key=nota):
+        poe(n, "tabela oficial do item")
+    return out[:limite]
+
+
+def explicar_pendente(cnpj, p):
+    """Nota fora do padrão explicada lado a lado: o padrão atual e o que saiu na nota, com o nome de cada código."""
+    try:
+        e = empresa(cnpj)
+    except KeyError:
+        e = {"cnpj": cnpj}
+    cod = p["codigo"]
+    padrao = dict(modelo_empresa(cnpj)["codigos"].get(cod) or {})
+    nomes = {"complementar": "Código complementar municipal", "nbs": "NBS", "municipio": "Local da prestação",
+             "iss_retido": "ISS retido", "pis_cofins": "PIS/COFINS"}
+    def nome_comp(v, mun):
+        return nome_complementar(mun or padrao.get("municipio") or "", cod, v, e) if v else ""
+    linhas = []
+    for k in ("complementar", "nbs", "municipio", "iss_retido", "pis_cofins"):
+        a = (p["difs"].get(k) or [padrao.get(k) or "", padrao.get(k) or ""])
+        pad, nota = a[0], a[1]
+        l = {"campo": k, "nome": nomes[k], "padrao": pad, "nota": nota, "mudou": k in p["difs"], "padrao_nome": "",
+             "nota_nome": "", "alerta": ""}
+        if k == "nbs":
+            l["padrao"], l["nota"] = nbs_fmt(pad) if pad else "", nbs_fmt(nota) if nota else ""
+            l["padrao_nome"], l["nota_nome"] = nome_nbs(pad), nome_nbs(nota)
+            cp, cn = nbs_combina(cod, pad), nbs_combina(cod, nota)
+            it = f"{cod[:2]}.{cod[2:4]}"
+            if k in p["difs"]:
+                if cn is False:
+                    outros = tabela_nbs()["itens"].get(so_digitos(nota)[:9], [])
+                    l["alerta"] = (f"⚠ O NBS da nota não aparece na tabela oficial para o item {it}"
+                                   + (f" (ele é de {', '.join(outros[:6])})" if outros else "") + ". Pode ter sido emitida errada.")
+                elif cn and cp is False:
+                    l["alerta"] = f"✓ O NBS da nota combina com o item {it} na tabela oficial; o padrão atual não combina."
+                elif cn and cp:
+                    l["alerta"] = f"Os dois combinam com o item {it} na tabela oficial: escolha o que descreve melhor o serviço."
+        elif k == "complementar":
+            l["padrao_nome"], l["nota_nome"] = nome_comp(pad, padrao.get("municipio")), nome_comp(nota, (p["difs"].get("municipio") or ["", ""])[1])
+        linhas.append(l)
+    for l in linhas:
+        if l["campo"] == "nbs" and l["mudou"] and l["nota"]:
+            l["explica_nota"] = nbs_explicar(l["nota"], cod)
+            l["explica_padrao"] = nbs_explicar(l["padrao"], cod) if l["padrao"] else {}
+        if l["campo"] == "nbs" and l["mudou"] and l["nota"] and nbs_no_portal(l["nota"]) is False:
+            l["alerta"] = (l["alerta"] + " " if l["alerta"] else "") + "⚠ Este NBS nem está na lista do portal."
+    return {"servico": _cod_fmt(cod), "servico_nome": nome_servico_portal(cod), "linhas": linhas,
+            "descricao_nota": p.get("descricao") or "", "descricao_padrao": padrao.get("descricao") or "",
+            "nbs_indicados": nbs_indicados(e, cod, 5), "aviso_tecnico": AVISO_TECNICO}
+
+
+CNAE_DESC = DADOS / "cnae_descricoes.json"
+
+
+def descricao_cnae(c7):
+    """Descrição oficial do CNAE (IBGE, dado público: vai só o código do CNAE). Guarda em dados\\cnae_descricoes.json."""
+    c7 = so_digitos(c7).zfill(7)
+    cache = _ler(CNAE_DESC, {})
+    if c7 in cache:
+        return cache[c7]
+    if not consultar_receita_ligado():
+        return ""
+    try:
+        req = urllib.request.Request(f"https://servicodados.ibge.gov.br/api/v2/cnae/subclasses/{c7}",
+                                     headers={"User-Agent": f"{NOME}/{VERSAO}"})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            j = json.loads(r.read().decode("utf-8"))
+        j = j[0] if isinstance(j, list) and j else j
+        desc = str((j or {}).get("descricao") or "").strip().capitalize()
+    except Exception:
+        return ""
+    if desc:
+        cache[c7] = desc
+        _gravar(CNAE_DESC, cache)
+    return desc
+
+
+def _cnaes_do_texto(txt):
+    """CNAEs escritos de qualquer jeito: 8219999, 8219-9/99, 82.19-9-99 (cartão CNPJ). Devolve (códigos, não entendidos)."""
+    achados, ruins = [], []
+    for x in re.split(r"[\s,;|]+", str(txt or "")):
+        x = x.strip(".-/")
+        if not re.search(r"\d", x):
+            continue
+        d = so_digitos(x)
+        if len(d) == 7 and re.fullmatch(r"[\d.\-/]+", x):
+            if d not in achados:
+                achados.append(d)
+        else:
+            ruins.append(x)
+    return achados, ruins
+
+
+def cnae_guardar(cnpj, principal, secundarios=""):
+    """CNAEs digitados pela pessoa (quando a Receita não acha o CNPJ). Ficam no cadastro como "digitados"."""
+    todas = empresas()
+    e = todas.get(so_digitos(cnpj))
+    if not e:
+        raise ValueError("Empresa não cadastrada.")
+    p, ruins = _cnaes_do_texto(principal)
+    s, ruins2 = _cnaes_do_texto(secundarios)
+    if len(p) != 1:
+        raise ValueError("Digite um CNAE principal (7 números, ex. 8219-9/99 ou 82.19-9-99).")
+    if ruins + ruins2:
+        raise ValueError("Não entendi: " + ", ".join(ruins + ruins2) + ". Cada CNAE tem 7 números (ex. 8599-6/03).")
+    e["cnae"] = f"{p[0]} {descricao_cnae(p[0])}".strip()
+    e["cnaes_sec"] = [f"{c} {descricao_cnae(c)}".strip() for c in s if c != p[0]]
+    e.update(cnae_manual=True, cnae_em=time.strftime("%d/%m/%Y %H:%M"))
+    _gravar(EMPRESAS, todas)
+    return {"ok": True, "empresa": e}
+
+
+def consulta_cnae(cnpj="", cnaes_txt="", receita=False):
+    """Consulta CNAE: para cada CNAE (os da empresa ou os digitados), os códigos de serviço (LC 116) que combinam.
+    Só RECOMENDA: quem decide é a pessoa (e o contador)."""
+    lista, e, erro_receita = [], None, ""
+    if cnpj:
+        e = empresa(cnpj)
+        if receita or (not e.get("cnae_manual") and not e.get("cnaes_sec")):
+            e = atualizar_cnaes(e["cnpj"], forcar=receita) or e
+            erro_receita = e.pop("_erro_receita", "")
+        for i, x in enumerate(cnaes_de(e)):
+            lista.append((so_digitos(x.split(" ")[0]).zfill(7), x.partition(" ")[2].strip(),
+                          ("principal" if i == 0 else "secundário") + (" (digitado)" if e.get("cnae_manual") else "")))
+    digitados, ruins = _cnaes_do_texto(cnaes_txt)
+    for c7 in digitados:
+        if c7 not in [l[0] for l in lista]:
+            lista.append((c7, "", "digitado"))
+    if not lista:
+        if ruins:
+            raise ValueError("Não entendi: " + ", ".join(ruins) + ". Cada CNAE tem 7 números (ex. 8599-6/03 ou 85.99-6-03).")
+        if erro_receita:
+            return {"ok": True, "empresa": (e or {}).get("razao", ""), "cnpj": (e or {}).get("cnpj", ""), "regime": regime_de(e) if e else "",
+                    "cnaes": [], "obs": [], "aviso": AVISO_FISCAL, "erro_receita": erro_receita, "sem_cnae": True}
+        raise ValueError("Digite um CNAE (ex.: 8599-6/03 ou 8599603) ou escolha uma empresa com CNAE cadastrado." +
+                         (" Esta empresa está sem CNAE no cadastro: digite os CNAEs dela e clique em Guardar." if e else ""))
+    regime = regime_de(e) if e else ""
+    out = []
+    for c7, desc, origem in lista[:30]:
+        servs, vistos = [], set()
+        for s in REF_CNAE.get(c7, ([], ""))[0]:
+            cod = s if len(s) == 6 else s + "01"
+            if _cod_fmt(cod) not in [x["codigo"] for x in servs]:
+                servs.append({"codigo": _cod_fmt(cod), "nome": nome_servico(cod), "portal": nome_servico_portal(cod), "forca": "indicado",
+                              "nbs": nbs_indicados(e if e else {"cnae": f"{c7} {desc}"}, cod, 4)})
+            vistos.add(cod[:4])
+        for k, v in LC116_DESDOBRO.items():  # item com desdobros de sentidos diferentes (17.02): mostra os outros também
+            if k[:4] in vistos and _cod_fmt(k) not in [x["codigo"] for x in servs]:
+                servs.append({"codigo": _cod_fmt(k), "nome": v, "portal": nome_servico_portal(k), "forca": "desdobro"})
+        itens = [it for it, divs in ITEM_CNAE.items() if c7[:2] in divs and it in LC116]
+        pelo_ramo = [] if servs else [{"codigo": it, "nome": LC116[it], "forca": "ramo"} for it in itens]  # CNAE sem indicação: mostra os itens do ramo
+        barreiras = [f"{v[0]}: só com CNAE do ramo" for k, v in REGULAMENTADOS.items()
+                     if any(x["codigo"].replace(".", "").startswith(k) for x in servs + pelo_ramo) and not any(c7.startswith(p) for p in v[1])]
+        out.append({"cnae": f"{c7[:4]}-{c7[4]}/{c7[5:]}", "descricao": desc or descricao_cnae(c7), "origem": origem,
+                    "servicos": servs, "pelo_ramo": pelo_ramo, "barreiras": barreiras, "conhecido": c7 in REF_CNAE})
+    obs = []
+    if regime == "MEI":
+        obs.append("MEI: só pode emitir das ocupações do MEI que estão no CNPJ. ISS fixo no DAS (sem alíquota e sem retenção).")
+    elif regime == "Simples Nacional":
+        obs.append("Simples Nacional: informe a alíquota do mês na nota.")
+    obs.append("O desdobro (os 2 últimos números, ex. 17.02.02) é o que o portal mostra na lista: confira o texto lá.")
+    if ruins:
+        obs.insert(0, "Não entendi: " + ", ".join(ruins) + ". Cada CNAE tem 7 números (ex. 8599-6/03 ou 85.99-6-03).")
+    return {"ok": True, "empresa": (e or {}).get("razao", ""), "cnpj": (e or {}).get("cnpj", ""), "regime": regime,
+            "cnaes": out, "obs": obs, "aviso": AVISO_FISCAL, "aviso_tecnico": AVISO_TECNICO, "erro_receita": erro_receita,
+            "sem_cnae": bool(e) and not cnaes_de(e), "manual": bool((e or {}).get("cnae_manual"))}
 
 
 def gerar_base_cnae():
@@ -3044,10 +5285,13 @@ AVISO_RESPONSABILIDADE = ("O Espartano só executa o que foi preenchido. A confe
 # =====================================================================================================================
 # Fila de notas: o Claude, o Muse ou você preenchem as fichas; o Espartano emite UMA DE CADA VEZ, na ordem
 # =====================================================================================================================
-FILA_ESTADO = {"rodando": False, "cnpj": "", "atual": "", "etapa": "", "parar": False, "mensagem": "", "teste": False}
+FILA_ESTADO = {"rodando": False, "cnpj": "", "atual": "", "etapa": "", "parar": False, "mensagem": "", "teste": False, "tela": ""}
 _FILA_TRAVA = threading.Lock()
 CAMPOS_FICHA = ("competencia", "tomador", "email", "telefone", "municipio_prestacao", "servico", "complementar",
-                "nbs", "descricao", "info_complementar", "valor", "iss_retido", "aliquota_iss", "ciente_fora", "sem_tomador")
+                "nbs", "descricao", "info_complementar", "valor", "iss_retido", "aliquota_iss", "ciente_fora", "sem_tomador",
+                "cep", "numero", "complemento", "ibs_cbs", "compra_gov", "dest_adquirente", "apuracao_sn", "cst", "cclasstrib", "indop",
+                "pis_cofins", "valor_irrf", "valor_csll", "valor_cp", "desc_incond", "desc_cond", "iss_suspensao", "beneficio_municipal")
+VALORES_FICHA = ("pis_cofins", "valor_irrf", "valor_csll", "valor_cp", "desc_incond", "desc_cond", "iss_suspensao", "beneficio_municipal")
 SEM_TOMADOR_TXT = ("nao identificado", "nao informado", "sem tomador", "sem identificacao")
 
 
@@ -3084,26 +5328,58 @@ def opcoes_nota(cnpj):
             "codigos_historico": codigos,
             "grupos_permitidos": [{"item": it, "nome": nome} for it, nome in servicos_compativeis(e)],
             **opcoes_modelos(e), "regime_confirmado": bool(e.get("regime_confirmado")),
-            "ibs_cbs": regime not in ("MEI", "Simples Nacional"), "pede_aliquota": regime == "Simples Nacional",
+            "ibs_cbs": ibs_regra(regime, datetime.now().strftime("%m/%Y"))["preencher"] is not False, "pede_aliquota": regime == "Simples Nacional",
             "automatico": regime in ("MEI", "Simples Nacional"),
             "aviso": "" if regime in ("MEI", "Simples Nacional") else
             "Emissão automática pela fila só para MEI e Simples Nacional nesta versão. Para outros regimes, o Claude ou o Muse emitem pelo portal."}
 
 
-def fila_salvar(cnpj, item):
+def fila_salvar(cnpj, item, simular=False):
     """Cria ou atualiza uma ficha. status: rascunho (incompleta) ou pronta (validada sem erro)."""
     with _FILA_TRAVA:
         itens = fila_ler(cnpj)
         ficha = {k: (str(item.get("ficha", {}).get(k) or "").strip()) for k in CAMPOS_FICHA}
+        if ficha.get("complementar"):  # da lista do portal vem "14.05.01.009 - …": grava só "009"
+            ficha["complementar"] = _complementar(ficha["complementar"])
         if sem_tomador(ficha):
             ficha.update(sem_tomador="sim", tomador="", email="", telefone="")
+        for k in ("descricao", "info_complementar"):
+            ficha[k] = texto_portal(ficha[k])
+        if ficha["aliquota_iss"] and _aliq_lote(ficha["aliquota_iss"]):
+            ficha["aliquota_iss"] = _aliq_lote(ficha["aliquota_iss"])
         usados = completar_ficha(empresa(cnpj), ficha)
         r = validar_nota(cnpj, {"tomador": ficha["tomador"], "sem_tomador": ficha["sem_tomador"], "servico": ficha["servico"], "valor": ficha["valor"],
                                 "descricao": ficha["descricao"], "competencia": _comp_mes(ficha["competencia"]),
-                                "aliquota_iss": ficha["aliquota_iss"], "iss_retido": ficha["iss_retido"]})
-        if _comp_mes(ficha["competencia"])[3:] >= "2027":
-            r["erros"].append("Competência a partir de 2027 pede IBS/CBS = Sim, que a fila ainda não preenche. Emita pelo Claude/Muse.")
-            r["ok"] = False
+                                "aliquota_iss": ficha["aliquota_iss"], "iss_retido": ficha["iss_retido"], "nbs": ficha["nbs"],
+                                **{k: ficha.get(k, "") for k in IBS_FICHA + VALORES_FICHA}})
+        if ficha["cep"] and not cep_valido(ficha["cep"]):
+            r["erros"].append("CEP do tomador inválido.")
+        elif ficha["cep"] and not ficha["numero"]:  # endereço é opcional; se vier o CEP, o portal pede o número
+            r["erros"].append(CEP_SEM_NUMERO + ".")
+        if ficha["complementar"] and ficha["servico"]:
+            mun_c = ficha["municipio_prestacao"] or _local("", empresa(cnpj))
+            ops_c = (complementar_exigido(mun_c, ficha["servico"]) or {}).get("ops") or []
+            cods = {_complementar(o) for o in ops_c}
+            if cods and _complementar(ficha["complementar"]) not in cods:
+                r["erros"].append(f"Código complementar {ficha['complementar']} não está na lista do portal para {ficha['servico']} em {mun_c}: "
+                                  "escolha um da lista do campo (ex.: " + "; ".join(complementar_opcoes(empresa(cnpj), mun_c, ficha["servico"])[:3]) + ").")
+        if not ficha["complementar"] and ficha["servico"]:
+            mun_p = ficha["municipio_prestacao"] or _local("", empresa(cnpj))
+            ex = complementar_conhecido(mun_p, ficha["servico"])
+            exig = complementar_exigido(mun_p, ficha["servico"])
+            if exig:
+                ops = complementar_opcoes(empresa(cnpj), mun_p, ficha["servico"])
+                r["erros"].append(f"Falta o Código Complementar Municipal: o portal já barrou {ficha['servico']} em {exig.get('mun') or mun_p} "
+                                  f"sem ele.{(' Primeiras opções (as do seu ramo antes): ' + '; '.join(ops[:12]) + (f' e mais {len(ops) - 12}' if len(ops) > 12 else '') + '.') if ops else ''} "
+                                  "Escolha na lista do campo complementar da ficha (ou no modelo do serviço).")
+            elif not ex and complementar_no_municipio(mun_p):
+                r["avisos"].append(f"Confira o Código Complementar Municipal: {mun_p} costuma pedir complementar e esta empresa ainda "
+                                   "não tem nota deste serviço para eu aprender. Se o portal pedir, o teste em rascunho mostra as opções.")
+            if ex:
+                r["avisos"].append(f"Confira o Código Complementar Municipal: em {ex['mun']} o serviço {ex['item']} costuma usar "
+                                   f"(ex.: {ex['comp']}) e o portal pode barrar sem ele. Preencha na ficha (ou no modelo do serviço).")
+        if ficha["email"] and not RE_EMAIL.match(ficha["email"]):
+            r["erros"].append("E-mail do tomador inválido (o portal recusa): corrija ou deixe em branco.")
         if not ficha["nbs"]:
             r["erros"].append("Falta o NBS: o portal exige no passo Serviço. Clique no modelo do serviço ou importe o XML da última nota.")
         if regime_de(empresa(cnpj)) == "Simples Nacional" and not _num_br(ficha["aliquota_iss"]):
@@ -3113,6 +5389,8 @@ def fila_salvar(cnpj, item):
         if usados:
             r["avisos"].append("Preenchido pelo modelo aprendido: " + ", ".join(usados) + ". Confira.")
         r["ok"] = not r["erros"]
+        if simular:  # conferência da lista: mesma validação da fila, sem gravar nada
+            return {"ficha": ficha, "validacao": r, "status": "pronta" if r["ok"] else "rascunho"}
         alvo = next((x for x in itens if x["id"] == item.get("id")), None)
         if alvo and alvo["status"] in ("emitindo", "emitida"):
             raise ValueError("Esta nota já foi para o portal: não dá para mudar.")
@@ -3124,6 +5402,32 @@ def fila_salvar(cnpj, item):
                     quem=item.get("quem") or alvo.get("quem") or "Você", resultado=alvo.get("resultado"))
         _fila_gravar(cnpj, itens)
         return alvo
+
+
+def fila_pos_teste(cnpj, ids, acao):
+    """Depois do teste em rascunho: acao 'emitir' = as notas testadas voltam para a fila como prontas (a emissão de
+    verdade continua pedindo o clique e a ciência da pessoa; usa o rascunho que o teste deixou); acao 'cancelar' = tira
+    as notas testadas da fila (os rascunhos de teste ficam no portal, em Rascunhos, para apagar lá)."""
+    if acao not in ("emitir", "cancelar"):
+        raise ValueError("Ação inválida.")
+    with _FILA_TRAVA:
+        itens = fila_ler(cnpj)
+        alvo = [x for x in itens if x["status"] == "testada" and (not ids or x["id"] in ids)]
+        if not alvo:
+            raise ValueError("Não achei notas testadas para isso.")
+        if acao == "cancelar":
+            fora = {x["id"] for x in alvo}
+            _fila_gravar(cnpj, [x for x in itens if x["id"] not in fora])
+        else:
+            for x in alvo:
+                x["status"] = "pronta"
+                x["usar_rascunho"] = (x.get("resultado") or {}).get("rascunho_url") or ""
+                x["usar_conferido"] = (x.get("resultado") or {}).get("conferido") or {}
+            _fila_gravar(cnpj, itens)
+    FILA_ESTADO["testadas"] = []
+    comunicar(empresa(cnpj), NOME, f"Depois do teste: {len(alvo)} nota(s) " + ("voltaram para a fila para emitir de verdade."
+                                                                                if acao == "emitir" else "tiradas da fila (canceladas)."))
+    return {"ok": True, "n": len(alvo), "ids": [x["id"] for x in alvo]}
 
 
 def fila_remover(cnpj, ident):
@@ -3161,7 +5465,12 @@ def _nbs(v):
 
 
 def _complementar(v):
-    d = so_digitos(v)
+    """'009', '9' ou o código inteiro da lista do portal ('14.05.01.009' / '140501009 - …') → '009'."""
+    t = str(v or "").split(" - ")[0].strip()
+    m = re.fullmatch(r"\d{2}\.?\d{2}\.?\d{2}\.?(\d{1,3})", t)
+    d = m.group(1) if m else so_digitos(t)
+    if len(d) > 3 and len(d) == 9:
+        d = d[6:]
     return d.zfill(3) if d else ""
 
 
@@ -3184,19 +5493,27 @@ def _nota_robo(e, f):
     serv = so_digitos(f["servico"])[:6]
     return {
         "data_competencia": _data_br(f["competencia"]), "competencia": _comp_mes(f["competencia"]),
-        "prestador": {"cnpj": doc_fmt(e["cnpj"]), "regime_apuracao_sn": "1"},
+        "prestador": {"cnpj": doc_fmt(e["cnpj"]), "regime_apuracao_sn": str(f.get("apuracao_sn") or "1")},
+        "ibs": ({"compra_gov": "1" if _sim_nao(f.get("compra_gov")) == "sim" else "0",
+                 "dest_adquirente": "1" if _sim_nao(f.get("dest_adquirente")) == "sim" else "0",
+                 "cst": so_digitos(f.get("cst")) or so_digitos(f.get("cclasstrib"))[:3], "cclasstrib": so_digitos(f.get("cclasstrib")),
+                 "indop": so_digitos(f.get("indop"))} if _sim_nao(f.get("ibs_cbs")) == "sim" else None),
         "recorrente": "nota",
         "tomador": ({"nao_identificado": True, "documento": "", "tipo": "avulso"} if sem_tomador(f) else
                     {"documento": doc_fmt(so_digitos(f["tomador"])), "tipo": "avulso", "email": f.get("email", ""),
-                     "telefone": f.get("telefone", "")}),
+                     "telefone": f.get("telefone", ""), "endereco": {"cep": so_digitos(f.get("cep")), "numero": f.get("numero", ""),
+                                                                    "complemento": f.get("complemento", "")}}),
         "servico": {"municipio_prestacao": _local(f.get("municipio_prestacao"), e),
                     "codigo_tributacao_nacional": f"{serv[:2]}.{serv[2:4]}.{serv[4:6]}",
                     "codigo_complementar_municipal": _complementar(f.get("complementar")), "codigo_nbs": _nbs(f.get("nbs")),
-                    "tributacao": {"preencher_ibs_cbs": False, "iss_retido": str(f.get("iss_retido")).lower() in ("sim", "1", "true"),
-                                   "retencoes_federais": False, "pis_cofins_situacao": "0", "pis_cofins_tipo_retencao": "0"}},
-        "descricao": f["descricao"], "info_complementar": f.get("info_complementar", ""),
+                    "tributacao": {"preencher_ibs_cbs": _sim_nao(f.get("ibs_cbs")) == "sim", "iss_retido": str(f.get("iss_retido")).lower() in ("sim", "1", "true"),
+                                   "retencoes_federais": False, "pis_cofins_situacao": str(int(so_digitos(f.get("pis_cofins")) or "0")),
+                                   "pis_cofins_tipo_retencao": "0",
+                                   "retidos": {k: _valor_br(_num_br(f.get(k))) for k in ("valor_irrf", "valor_csll", "valor_cp", "desc_incond", "desc_cond")
+                                               if _num_br(f.get(k))}}},
+        "descricao": texto_portal(f["descricao"]), "info_complementar": texto_portal(f.get("info_complementar", "")),
         "valor": vb.replace(".", ""), "valor_br": vb, "mei": regime == "MEI",
-        "aliquota_sn": (f.get("aliquota_iss") or "").replace(".", ","),
+        "aliquota_sn": _aliq_lote(f.get("aliquota_iss")) or (f.get("aliquota_iss") or "").replace(".", ","),  # "6" → "6,00" (a máscara do portal)
         "arquivo": f"nota_{time.strftime('%Y%m%d_%H%M%S')}",
     }
 
@@ -3214,7 +5531,7 @@ def _registrar_emissao(e, f, res, quem):
 async def _emitir_uma(e, item, teste=False):
     from playwright.async_api import async_playwright
     async with async_playwright() as p:
-        b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}")
+        b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}", timeout=25000)
         pgs = [pg for c in b.contexts for pg in c.pages if "nfse.gov.br" in pg.url]
         if not pgs:
             return {"status": "ERRO: o portal não está aberto. Clique em Entrar no Espartano e tente de novo."}
@@ -3224,11 +5541,87 @@ async def _emitir_uma(e, item, teste=False):
             FILA_ESTADO["etapa"] = t
             publicar_fila()
         robo = Robo(pg, log=print, on_etapa=etapa)
-        res = await robo.executar(_nota_robo(e, item["ficha"]), pasta_empresa(e) / "capturas", emitir=not teste)
+        robo.conferir_empresa = lambda: _conferir_logada(pg, e["cnpj"])
+        n = _nota_robo(e, item["ficha"])
+        m_idr = re.search(r"idr=([^&#]+)", str(item.get("usar_rascunho") or ""))
+        if m_idr and not teste:  # "Emitir de verdade" depois do teste: emite o rascunho que o teste deixou (não cria outro)
+            n["rascunho"] = {"idr": m_idr.group(1)}
+        if m_idr and not teste:
+            n["rascunho"]["conferido"] = item.get("usar_conferido") or {}
+        res = await robo.executar(n, pasta_empresa(e) / "capturas", emitir=not teste)
+        res["conferido"] = getattr(robo, "conferido_revisao", {}) or getattr(robo, "conferido_antes", {})
         if teste and not res.get("status", "").startswith("ERRO"):
             res["status"] = "testada"  # parou na revisão: a DPS ficou em Rascunhos no portal
             res["rascunho_url"] = pg.url if "/DPS/" in pg.url else PORTAL + "/DPS/Rascunhos"
         return res
+
+
+class EmpresaErrada(RuntimeError):
+    """O portal está em outra empresa (ou não deu para ler qual): nada é preenchido nem emitido."""
+
+
+async def _conferir_logada(pg, cnpj):
+    """Lê no portal qual empresa está logada (ou representada, na procuração). Se a página atual não mostrar, abre o
+    Painel numa aba à parte (a nota em preenchimento não é tocada). Empresa diferente ou ilegível = EmpresaErrada."""
+    atual, _ = await _identidade(pg)
+    if not atual:
+        pg2 = await pg.context.new_page()
+        try:
+            await pg2.goto(PORTAL + "/Dashboard", wait_until="domcontentloaded")
+            if "/login" in pg2.url.lower():
+                raise SessaoExpirada("Sessão do portal expirada — é preciso fazer login de novo.")
+            atual, _ = await _identidade(pg2)
+        finally:
+            try:
+                await pg2.close()
+            except Exception:
+                pass
+    if not atual:
+        raise EmpresaErrada("EMPRESA NÃO CONFERIDA: não consegui ler no portal qual empresa está logada. Por segurança, "
+                            "nada foi preenchido nem emitido nesta nota.")
+    if atual != so_digitos(cnpj):
+        raise EmpresaErrada(f"EMPRESA ERRADA: o portal está em {doc_fmt(atual)}, e a nota é de {doc_fmt(cnpj)}. "
+                            "Nada foi emitido nesta nota; a fila parou.")
+
+
+# ---------- sem nota duplicada: se o portal cair no meio da fila ----------
+# ESPARTANO-AUTORIA: Márcio Felipe Barros Medeiros · https://github.com/MS016563O-FelipeBarros · distribuído de forma gratuita
+RE_QUEDA = re.compile(r"(?i)timeout|tempo esgotado|net::|err_|closed|fechad|desconect|disconnect|expirad|login|50[0234]|"
+                      r"aguarde|econn|navigation|crash|target|conex|não está aberto|nao esta aberto|indispon")
+
+
+def _valores_linha(colunas):
+    txt = " | ".join(colunas)
+    return {_valor_br(v) for v in re.findall(r"\d{1,3}(?:\.\d{3})*,\d{2}", txt)}
+
+
+async def _conferir_saida(e, ficha, desde, ja_conhecidas=()):
+    """Depois de uma queda: procura no portal (Notas Emitidas) uma nota com o mesmo valor e o mesmo tomador,
+    emitida a partir de 'desde'. Devolve {numero, chave} se achou, {} se não achou, None se não deu para conferir."""
+    from playwright.async_api import async_playwright
+    valor = _valor_br(ficha.get("valor"))
+    doc = so_digitos(ficha.get("tomador"))
+    dia = time.strftime("%d/%m/%Y", time.localtime(desde or time.time()))
+    try:
+        async with async_playwright() as p:
+            pg = await _pagina_portal(p)
+            await pg.goto(PORTAL + "/Notas/Emitidas", wait_until="domcontentloaded")
+            if "Login" in pg.url:
+                return None
+            linhas = await pg.evaluate(JS_EMITIDAS)
+            cand = [x for x in linhas if len(x["chave"]) == 50 and x["chave"] not in ja_conhecidas
+                    and valor in _valores_linha(x["colunas"]) and dia in " ".join(x["colunas"])]
+            for x in cand[:5]:
+                if doc:
+                    await pg.goto(PORTAL + "/Notas/Visualizar/Index/" + x["chave"], wait_until="domcontentloaded")
+                    txt = so_digitos(await pg.evaluate("document.body.innerText"))
+                    if doc not in txt:
+                        continue
+                return {"numero": x["chave"][23:36].lstrip("0"), "chave": x["chave"]}
+            return {}
+    except Exception as erro:
+        print("Conferir no portal:", erro)
+        return None
 
 
 # Autorização da pessoa para o Claude/terminal emitir de verdade: dada SÓ pela tela (clique + digitar AUTORIZO),
@@ -3419,9 +5812,12 @@ def fila_marcar_emitida(cnpj, ident, chave="", numero=""):
     return {"ok": True, "item": x}
 
 
-def fila_emitir(cnpj, ids=None, teste=False, ciente=False, quem=""):
+def fila_emitir(cnpj, ids=None, teste=False, ciente=False, quem="", tela="", seq=None):
     """Emite as fichas prontas, uma de cada vez, na ordem. ids = só estas (ex.: "emitir só esta nota").
-    teste=True: modo teste, preenche tudo e PARA NA REVISÃO (a nota fica em Rascunhos no portal, nada é emitido)."""
+    tela = id da tela que mandou (só ela mostra a pergunta do fim do teste).
+    teste=True: modo teste, preenche tudo e PARA NA REVISÃO (a nota fica em Rascunhos no portal, nada é emitido).
+    seq = dict: parte de uma sequência de empresas; roda aqui mesmo (sem thread), sem mensagem de fim, e devolve o
+    resultado em seq (feitas, com_erro, erro, login_falhou)."""
     e = empresa(cnpj)
     if not opcoes_nota(cnpj)["automatico"]:
         raise ValueError(opcoes_nota(cnpj)["aviso"])
@@ -3433,14 +5829,18 @@ def fila_emitir(cnpj, ids=None, teste=False, ciente=False, quem=""):
     if not teste and not ciente:
         raise ValueError("Antes de emitir, confirme o aviso de responsabilidade (quem dá o comando responde pela emissão).")
     comunicar(e, NOME, f"{quem or 'Alguém'} confirmou o aviso de responsabilidade e mandou {'testar' if teste else 'EMITIR'} a fila.")
-    FILA_ESTADO.update(rodando=True, cnpj=e["cnpj"], atual="", etapa="", parar=False, mensagem="", teste=bool(teste))
+    FILA_ESTADO.update(rodando=True, cnpj=e["cnpj"], atual="", etapa="", parar=False, mensagem="", teste=bool(teste), testadas=[], tela=tela,
+                       sequencia=seq is not None)
     publicar_fila()
 
     lote = time.strftime("%Y%m%d%H%M%S")
 
     def rodar():
         feitas, numeros, erro = 0, [], ""
+        testadas, com_erro, seguidos = [], 0, 0
         try:
+            if (so_digitos(ESTADO.get("cnpj") or "") != e["cnpj"] or not (ESTADO.get("ultimo") or {}).get("ok")) and portal_ja_logado(e["cnpj"]):
+                ESTADO.update(cnpj=e["cnpj"], ultimo={"ok": True})  # terminal: o navegador já está nesta empresa (sem login de novo)
             if so_digitos(ESTADO.get("cnpj") or "") != e["cnpj"] or not (ESTADO.get("ultimo") or {}).get("ok"):
                 FILA_ESTADO["etapa"] = "Fazendo o login no portal"
                 publicar_fila()
@@ -3450,6 +5850,30 @@ def fila_emitir(cnpj, ids=None, teste=False, ciente=False, quem=""):
                 else:
                     erro = "login não confirmado: " + str(lg.get("erro") or "")[:150]
                     FILA_ESTADO["parar"] = True
+                    if seq is not None:
+                        seq["login_falhou"] = True
+            presas = [x for x in fila_ler(cnpj) if x["status"] == "emitindo"] if not teste and not FILA_ESTADO["parar"] else []
+            for x in presas:
+                FILA_ESTADO["etapa"] = "Conferindo no portal uma nota que ficou pela metade (sem duplicar)"
+                publicar_fila()
+                conhecidas = {(y.get("resultado") or {}).get("chave") for y in fila_ler(cnpj) if y["status"] == "emitida"}
+                achou = asyncio.run(_conferir_saida(e, x["ficha"], x.get("tentativa_em") or time.time(), conhecidas))
+                with _FILA_TRAVA:
+                    itens = fila_ler(cnpj)
+                    for y in itens:
+                        if y["id"] == x["id"]:
+                            if achou:
+                                y["status"] = "emitida"
+                                y["resultado"] = {"status": "emitida", "numero": achou["numero"], "chave": achou["chave"],
+                                                  "alerta": "Ficou pela metade, mas a nota saiu: conferida no portal."}
+                            else:
+                                y["status"] = "erro"
+                                y["resultado"] = {"status": "ERRO: a emissão desta nota foi interrompida e " + (
+                                    "não achei a nota no portal. Confira em Notas Emitidas antes de emitir de novo." if achou == {} else
+                                    "não consegui conferir no portal. Confira em Notas Emitidas antes de emitir de novo.")}
+                    _fila_gravar(cnpj, itens)
+                if achou:
+                    _registrar_emissao(e, x["ficha"], achou, x.get("quem", "Você"))
             while not FILA_ESTADO["parar"]:
                 with _FILA_TRAVA:
                     itens = fila_ler(cnpj)
@@ -3457,34 +5881,75 @@ def fila_emitir(cnpj, ids=None, teste=False, ciente=False, quem=""):
                     if not item:
                         break
                     item["status"] = "emitindo"
+                    item["tentativa_em"] = time.time()
                     _fila_gravar(cnpj, itens)
                 FILA_ESTADO["atual"] = item["id"]
+                if not item["ficha"].get("aliquota_iss") and regime_de(e) == "Simples Nacional":
+                    # ficha salva antes de a alíquota do mês chegar: usa a que está em Modelos de emissão agora
+                    item["ficha"]["aliquota_iss"] = (modelo_empresa(cnpj).get("aliquota_sn") or {}).get("valor") or ""
                 r = validar_nota(cnpj, {**item["ficha"], "competencia": _comp_mes(item["ficha"]["competencia"])})
                 if not r["ok"]:
                     res = {"status": "ERRO: validador: " + "; ".join(r["erros"])}
                 else:
+                    t_ini = time.time()
+                    queda = False
                     try:
                         res = asyncio.run(_emitir_uma(e, item, teste))
                     except SessaoExpirada as ex:
-                        res = {"status": f"ERRO: {ex}"}
-                        FILA_ESTADO["parar"] = True
+                        res, queda = {"status": f"ERRO: {ex}", "etapa": "sessão"}, True
                     except Exception as ex:
-                        res = {"status": f"ERRO: {str(ex)[:200]}"}
+                        res = {"status": f"ERRO: {str(ex)[:900]}"}
+                    st = res.get("status", "")
+                    if not teste and st.startswith("ERRO"):
+                        queda = queda or bool(RE_QUEDA.search(st))
+                        if queda or str(res.get("etapa", "")).startswith("5"):
+                            # pode ter saído: entra de novo, confere no portal e só depois decide (nunca duplica)
+                            FILA_ESTADO["etapa"] = "O portal falhou: entrando de novo e conferindo se a nota saiu (sem duplicar)"
+                            publicar_fila()
+                            comunicar(e, NOME, f"O portal falhou na emissão ({st[7:120]}). Vou entrar de novo e conferir se a nota saiu.")
+                            if queda:
+                                try:
+                                    lg = fazer_login(e["cnpj"], "espartano", origem="fila")
+                                    if lg.get("ok"):
+                                        ESTADO["cnpj"] = e["cnpj"]
+                                except Exception as ex:
+                                    print("Login de novo:", ex)
+                            conhecidas = {(x.get("resultado") or {}).get("chave") for x in fila_ler(cnpj) if x["status"] == "emitida"}
+                            achou = asyncio.run(_conferir_saida(e, item["ficha"], t_ini, conhecidas))
+                            if achou:
+                                res = {**res, "status": "emitida", "numero": achou["numero"], "chave": achou["chave"],
+                                       "alerta": "O portal falhou no fim, mas a nota SAIU: conferi em Notas Emitidas e não emiti de novo."}
+                            elif achou is None:
+                                res["status"] = ("ERRO: o portal falhou e não consegui conferir se a nota saiu. Confira em Notas "
+                                                 "Emitidas: se saiu, use \"✔ Já saiu no portal\"; se não, emita de novo.")
+                            elif queda and int(item.get("tentativas_queda") or 0) < 2:
+                                with _FILA_TRAVA:  # não saiu: volta para a fila na mesma posição e tenta de novo
+                                    itens = fila_ler(cnpj)
+                                    for x in itens:
+                                        if x["id"] == item["id"]:
+                                            x["status"] = "pronta"
+                                            x["tentativas_queda"] = int(x.get("tentativas_queda") or 0) + 1
+                                    _fila_gravar(cnpj, itens)
+                                comunicar(e, NOME, "Conferi no portal: a nota NÃO saiu. Vou tentar de novo a mesma nota.")
+                                continue
                 with _FILA_TRAVA:
                     itens = fila_ler(cnpj)
                     for x in itens:
                         if x["id"] == item["id"]:
                             x["resultado"] = {k: res.get(k) for k in ("status", "numero", "chave", "situacao", "alerta", "etapa",
-                                                                     "segundos", "tempos", "rascunho_url")}
+                                                                     "segundos", "tempos", "rascunho_url", "conferido")}
                             x["status"] = res.get("status") if res.get("status") in ("emitida", "testada") else "erro"
                     _fila_gravar(cnpj, itens)
                 if res.get("status") == "testada":
+                    seguidos = 0
+                    testadas.append(item["id"])
                     feitas += 1
                     numeros.append("rascunho")
                     download_registrar(e["cnpj"], "", "", "espartano", lote=lote, simulada=True)
                     comunicar(e, NOME, f"Teste da fila: a nota foi preenchida até a revisão e ficou em Rascunhos no portal "
                                        f"(nada foi emitido). Tempos: {res.get('tempos') or ''}")
                 elif res.get("status") == "emitida":
+                    seguidos = 0
                     feitas += 1
                     numeros.append(str(res.get("numero") or ""))
                     _registrar_emissao(e, item["ficha"], res, item.get("quem", "Você"))
@@ -3496,16 +5961,34 @@ def fila_emitir(cnpj, ids=None, teste=False, ciente=False, quem=""):
                     comunicar(e, NOME, f"Emiti pela fila a NFS-e nº {res.get('numero')} (pedido por {item.get('quem', 'Você')}). "
                                        "Falta baixar o PDF e o XML (app Baixar NFS-e).")
                 else:
-                    erro = res.get("status", "")[:200]
-                    comunicar(e, NOME, f"A nota da fila não foi emitida: {erro}. A fila parou para conferência.")
-                    break  # erro: para tudo e espera a pessoa conferir (nunca pula para a próxima sozinho)
+                    st = res.get("status", "")
+                    com_erro += 1
+                    seguidos += 1
+                    # erro só desta nota (dados, validador, recusa do portal antes de emitir): marca e segue para a próxima.
+                    # Para tudo quando não dá para saber se a nota saiu, quando o portal caiu ou depois de 3 erros seguidos.
+                    duvida = not teste and not st.startswith("ERRO: validador") and (
+                        str(res.get("etapa", "")).startswith("5") or "conferir" in st.lower() or "confira" in st.lower()
+                        or bool(RE_QUEDA.search(st)))
+                    duvida = duvida or "EMPRESA ERRADA" in st or "EMPRESA NÃO CONFERIDA" in st  # nunca segue noutra empresa
+                    if duvida or seguidos >= 3:
+                        erro = st[:200]
+                        comunicar(e, NOME, f"A nota da fila não foi emitida: {erro}. A fila parou para conferência.")
+                        break
+                    comunicar(e, NOME, f"Uma nota da fila deu erro e ficou marcada (as outras seguem): {st[:160]}")
         finally:
+            if seq is not None:  # sequência de empresas: o relatório é um só, no fim de todas
+                seq.update(feitas=feitas, numeros=numeros, com_erro=com_erro, erro=erro)
+                FILA_ESTADO.update(rodando=False, atual="", etapa="", mensagem="", testadas=[])
+                publicar_fila()
+                return
             if teste:
                 msg = (f"Teste concluído: {feitas} nota(s) preenchida(s) até a revisão e deixada(s) em Rascunhos no portal. "
-                       "Nada foi emitido. Confira em Rascunhos e apague os rascunhos de teste lá.")
+                       "Nada foi emitido.")
+                if com_erro:
+                    msg += f" {com_erro} nota(s) deram erro (marcadas na fila)."
                 if erro:
                     msg += f" A fila parou numa nota com erro: {erro}"
-                FILA_ESTADO.update(rodando=False, atual="", etapa="", mensagem=msg)
+                FILA_ESTADO.update(rodando=False, atual="", etapa="", mensagem=msg, testadas=testadas)
                 publicar_fila()
                 if feitas:
                     trazer_espartano()  # mostra as mesmas mensagens do fim, marcadas como simulação
@@ -3518,17 +6001,229 @@ def fila_emitir(cnpj, ids=None, teste=False, ciente=False, quem=""):
                        "como baixar: pelo portal agora (Notas Emitidas, em lote) ou pelo app Baixar NFS-e, em mais ou menos 1 minuto.")
             else:
                 msg = "Nenhuma nota foi emitida."
+            if com_erro and not erro:
+                msg += f" {com_erro} nota(s) deram erro e ficaram marcadas na fila (nada foi emitido nelas)."
             if erro:
                 msg += f" A fila parou numa nota com erro: {erro}"
-            FILA_ESTADO.update(rodando=False, atual="", etapa="", mensagem=msg)
+            FILA_ESTADO.update(rodando=False, atual="", etapa="", mensagem=msg, testadas=[])
             publicar_fila()
             print(f"Fila: {feitas} nota(s) emitida(s).")
             if feitas:
                 trazer_espartano()  # a tela do Espartano volta para a frente e pergunta como baixar
+                aviso_emitida((f"NFS-e nº {numeros[0]} emitida" if feitas == 1 else f"{feitas} NFS-e emitidas (nº {', '.join(numeros)})")
+                              + f" às {time.strftime('%H:%M')}\nClique em Abrir o {NOME} para baixar o PDF e o XML."
+                              + (f"\nA fila parou numa nota com erro." if erro else ""))
+    if seq is not None:
+        rodar()
+        return {"ok": True, **seq}
     t = threading.Thread(target=rodar, daemon=True)
     t.start()
     FILA_ESTADO["_thread"] = t
+
+    def pulso():  # a tela (outro processo) só mostra o aviso se o estado da fila for renovado
+        while t.is_alive():
+            publicar_fila()
+            time.sleep(10)
+    threading.Thread(target=pulso, daemon=True).start()
     return {"ok": True}
+
+
+# =====================================================================================================================
+# Sequência de empresas (1.10): as filas de várias empresas, uma empresa depois da outra. Antes de começar confere
+# cadastro, certificado, regime e notas prontas de TODAS; a cada nota o robô confere a empresa logada (antes de
+# preencher e antes de emitir). Erro que deixa dúvida (portal caiu, empresa errada) para a sequência inteira: nada
+# segue para outra empresa. No fim, um relatório só (sem mensagem por empresa), que nunca diz "sem erro" se algo
+# falhou, ficou sem confirmação ou não foi tentado.
+SEQ_ESTADO = {"rodando": False, "teste": False, "empresas": [], "atual": "", "parar": False, "relatorio": None}
+
+
+def _seq_lista(lista):
+    """[{cnpj, ids}] ou [cnpj] → lista sem repetir empresa (ids somados)."""
+    out = {}
+    for it in lista or []:
+        c = so_digitos(it.get("cnpj") if isinstance(it, dict) else it)
+        if not c:
+            continue
+        ids = list((it.get("ids") if isinstance(it, dict) else None) or [])
+        if c in out:
+            out[c] = None if (out[c] is None or not ids) else out[c] + ids
+        else:
+            out[c] = ids or None
+    return list(out.items())
+
+
+def sequencia_checar(lista, teste=True):
+    """Confere tudo antes de começar: empresa cadastrada, acesso automático (certificado/procuração), regime, notas
+    prontas. Devolve as empresas com problemas (impedem) e avisos (não impedem)."""
+    out, total_n, total_v = [], 0, 0.0
+    for c, ids in _seq_lista(lista):
+        linha = {"cnpj": c, "nome": doc_fmt(c), "prontas": 0, "valor": "0,00", "problemas": [], "avisos": []}
+        out.append(linha)
+        try:
+            e = empresa(c)
+        except KeyError:
+            linha["problemas"].append("empresa não cadastrada no Espartano (☰ → Cadastros → Empresas)")
+            continue
+        linha["nome"] = e.get("fantasia") or e.get("razao") or doc_fmt(c)
+        op = opcoes_nota(c)
+        if not op["automatico"]:
+            linha["problemas"].append(op.get("aviso") or "regime sem emissão automática")
+        via = e.get("via", "certificado")
+        if e.get("precisa_procurador"):
+            linha["problemas"].append("veio de outro computador sem o procurador: escolha em Cadastros → Empresas → Editar")
+        elif via in ("certificado", "procuracao"):
+            doc = e.get("procurador_cpf") if via == "procuracao" else c
+            if not cn_do_documento(doc):
+                linha["problemas"].append("sem certificado válido instalado" + (" do procurador" if via == "procuracao" else "")
+                                          + " (☰ → Cadastros → Certificados)")
+        else:
+            linha["problemas"].append("o acesso é por gov.br/senha: o login precisa de você, então ela não entra na sequência automática")
+        if not teste and not e.get("regime_confirmado"):
+            linha["problemas"].append("regime tributário não confirmado (abra uma ficha desta empresa e confirme)")
+        itens = fila_ler(c)
+        prontas = [x for x in itens if x["status"] == "pronta" and (not ids or x["id"] in ids)]
+        if not prontas:
+            linha["problemas"].append("nenhuma nota pronta na fila desta empresa")
+        if any(x["status"] == "emitindo" for x in itens):
+            linha["avisos"].append("há uma nota que ficou pela metade: o Espartano confere no portal antes de seguir")
+        try:
+            if not (modelo_empresa(c).get("codigos") or {}):
+                linha["avisos"].append("sem padrão de emissão cadastrado (Modelos de emissão): confira as notas")
+        except Exception:
+            pass
+        v = sum(_num_br(x["ficha"].get("valor")) for x in prontas)
+        linha.update(prontas=len(prontas), valor=_valor_br(v))
+        total_n += len(prontas)
+        total_v += v
+    return {"ok": True, "empresas": out, "pode": bool(out) and all(not l["problemas"] for l in out),
+            "notas": total_n, "valor": _valor_br(total_v)}
+
+
+def _seq_resumo(cnpj, nome, ids, r):
+    """Resumo de uma empresa, lido da própria fila depois da vez dela."""
+    itens = {x["id"]: x for x in fila_ler(cnpj)}
+    ok_st = ("emitida", "testada")
+    feitas = [itens[i] for i in ids if i in itens and itens[i]["status"] in ok_st]
+    erros = [itens[i] for i in ids if i in itens and itens[i]["status"] == "erro"]
+    sem_conf = [x for x in feitas if re.search(r"(?i)confira|não li a chave|conferir", str((x.get("resultado") or {}).get("alerta") or ""))]
+    sem_conf += [x for x in erros if re.search(r"(?i)confira|conferir|não consegui conferir", str((x.get("resultado") or {}).get("status") or ""))]
+    nao_tent = [i for i in ids if i in itens and itens[i]["status"] in ("pronta", "emitindo")]
+    return {"cnpj": cnpj, "nome": nome, "pedidas": len(ids), "feitas": len(feitas),
+            "valor": _valor_br(sum(_num_br(x["ficha"].get("valor")) for x in feitas)),
+            "numeros": [str((x.get("resultado") or {}).get("numero") or "") for x in feitas if (x.get("resultado") or {}).get("numero")],
+            "erros": len(erros), "erros_msg": [str((x.get("resultado") or {}).get("status") or "")[:200] for x in erros][:5],
+            "sem_confirmacao": len(sem_conf), "nao_tentadas": len(nao_tent), "parou": (r or {}).get("erro") or "",
+            "login_falhou": bool((r or {}).get("login_falhou"))}
+
+
+def sequencia_emitir(lista, teste=False, ciente=False, quem="", tela=""):
+    chk = sequencia_checar(lista, teste)
+    if not chk["pode"]:
+        ruins = [f"{l['nome']}: {'; '.join(l['problemas'])}" for l in chk["empresas"] if l["problemas"]]
+        raise ValueError("Antes de começar, resolva (ou tire da sequência): " + " | ".join(ruins or ["nenhuma empresa escolhida"]))
+    if FILA_ESTADO["rodando"] or ESTADO["rodando"] or SEQ_ESTADO["rodando"]:
+        raise ValueError("Já há uma emissão ou um login em andamento: espere terminar.")
+    livre_para("emitir")
+    if not teste and not ciente:
+        raise ValueError("Antes de emitir, confirme o aviso de responsabilidade (quem dá o comando responde pela emissão).")
+    pedidos = dict(_seq_lista(lista))
+    # empresas do mesmo certificado (ex.: várias procurações do mesmo contador) ficam juntas, começando pelo certificado
+    # que já está aberto no navegador: cada troca de certificado reinicia o navegador (~15 s a mais por troca)
+    def _cert(c):
+        try:
+            e_ = empresa(c)
+            return so_digitos(e_.get("procurador_cpf")) if e_.get("via") == "procuracao" else c
+        except Exception:
+            return c
+    aberto = so_digitos((_ler(DADOS / "nav_cert.json", {}) or {}).get("cert") or "")
+    ordem_cert = []
+    for l in chk["empresas"]:
+        k = _cert(l["cnpj"])
+        if k not in ordem_cert:
+            ordem_cert.append(k)
+    chk["empresas"].sort(key=lambda l: (0 if aberto and _cert(l["cnpj"]) in aberto else 1, ordem_cert.index(_cert(l["cnpj"]))))
+    SEQ_ESTADO.update(rodando=True, teste=bool(teste), parar=False, relatorio=None, atual="", inicio=time.time(),
+                      empresas=[{"cnpj": l["cnpj"], "nome": l["nome"], "prontas": l["prontas"], "estado": "aguardando"} for l in chk["empresas"]])
+
+    def rodar():
+        rel, parou = [], ""
+        try:
+            for i, l in enumerate(chk["empresas"]):
+                c = l["cnpj"]
+                SEQ_ESTADO["empresas"][i]["estado"] = "em andamento"
+                SEQ_ESTADO["atual"] = c
+                if parou or SEQ_ESTADO["parar"]:
+                    ids = [x["id"] for x in fila_ler(c) if x["status"] == "pronta" and (not pedidos.get(c) or x["id"] in pedidos[c])]
+                    rel.append({**_seq_resumo(c, l["nome"], ids, {}), "nao_comecou": True})
+                    SEQ_ESTADO["empresas"][i]["estado"] = "não começou"
+                    continue
+                ids = [x["id"] for x in fila_ler(c) if x["status"] == "pronta" and (not pedidos.get(c) or x["id"] in pedidos[c])]
+                seq = {}
+                try:
+                    fila_emitir(c, ids=ids, teste=teste, ciente=ciente, quem=quem, tela=tela, seq=seq)
+                except Exception as ex:
+                    seq["erro"] = f"não começou: {str(ex)[:200]}"
+                    FILA_ESTADO.update(rodando=False)
+                res = _seq_resumo(c, l["nome"], ids, seq)
+                rel.append(res)
+                SEQ_ESTADO["empresas"][i]["estado"] = "feita" if not (res["erros"] or res["sem_confirmacao"] or res["nao_tentadas"]) else "com pendência"
+                # login que falhou não deixa dúvida (nada foi preenchido): segue para a próxima empresa.
+                # Qualquer outra parada (portal caiu, empresa errada, sem saber se saiu) para a sequência toda.
+                if res["parou"] and not res["login_falhou"]:
+                    parou = f"{l['nome']}: {res['parou'][:200]}"
+                if FILA_ESTADO.get("parar") and not res["login_falhou"] and res["nao_tentadas"]:
+                    SEQ_ESTADO["parar"] = True
+        finally:
+            tot = lambda k: sum(r_[k] for r_ in rel)
+            pend = tot("erros") + tot("sem_confirmacao") + tot("nao_tentadas")
+            rela = {"teste": bool(teste), "quando": time.strftime("%d/%m/%Y %H:%M"), "empresas": rel,
+                    "notas": tot("feitas"), "pedidas": tot("pedidas"),
+                    "valor": _valor_br(sum(_num_br(r_["valor"]) for r_ in rel)), "erros": tot("erros"),
+                    "sem_confirmacao": tot("sem_confirmacao"), "nao_tentadas": tot("nao_tentadas"), "parou": parou,
+                    "parado_pela_pessoa": bool(SEQ_ESTADO["parar"]) and not parou,
+                    "sem_pendencia": pend == 0 and not parou and len(rel) == len(chk["empresas"])}
+            if teste:
+                rela["titulo"] = (f"Teste concluído: {rela['notas']} de {rela['pedidas']} nota(s) preenchida(s) até a revisão, "
+                                  f"em {len(rel)} empresa(s). Nada foi emitido.")
+            else:
+                rela["titulo"] = f"{rela['notas']} de {rela['pedidas']} nota(s) emitida(s) em {len(rel)} empresa(s), total R$ {rela['valor']}."
+            rela["situacao"] = ("✅ Sem pendências: todas as notas pedidas foram " + ("preenchidas." if teste else "emitidas e confirmadas.")) \
+                if rela["sem_pendencia"] else ("⚠️ COM PENDÊNCIAS: " + ", ".join(
+                    x for x in (f"{rela['erros']} com erro" if rela['erros'] else "",
+                                f"{rela['sem_confirmacao']} sem confirmação (confira em Notas Emitidas)" if rela['sem_confirmacao'] else "",
+                                f"{rela['nao_tentadas']} não tentada(s)" if rela['nao_tentadas'] else "",
+                                f"a sequência parou ({parou})" if parou else "",
+                                ("login não confirmado em " + ", ".join(r_["nome"] for r_ in rel if r_["login_falhou"])) if any(r_["login_falhou"] for r_ in rel) else "",
+                                "parada por você" if rela["parado_pela_pessoa"] else "") if x) + ".")
+            SEQ_ESTADO.update(rodando=False, atual="", relatorio=rela)
+            try:
+                _gravar(DADOS / "sequencia_ultima.json", rela)
+            except Exception:
+                pass
+            for r_ in rel:
+                try:
+                    if r_["feitas"] or r_["erros"]:
+                        comunicar(empresa(r_["cnpj"]), NOME, f"Sequência de empresas ({'teste' if teste else 'emissão'}): "
+                                  f"{r_['feitas']} feita(s), {r_['erros']} com erro, {r_['nao_tentadas']} não tentada(s).")
+                except Exception:
+                    pass
+            publicar_fila()
+            print(rela["titulo"], rela["situacao"])
+            if rela["notas"] or rela["erros"]:
+                trazer_espartano()
+                if not teste and rela["notas"]:
+                    aviso_emitida(f"{rela['notas']} NFS-e emitidas em {len(rel)} empresa(s) às {time.strftime('%H:%M')}\n"
+                                  + rela["situacao"] + f"\nAbra o {NOME} para ver o relatório e baixar.")
+
+    t = threading.Thread(target=rodar, daemon=True)
+    t.start()
+
+    def pulso():
+        while t.is_alive():
+            publicar_fila()
+            time.sleep(10)
+    threading.Thread(target=pulso, daemon=True).start()
+    return {"ok": True, "empresas": len(chk["empresas"]), "notas": chk["notas"], "valor": chk["valor"]}
 
 
 # =====================================================================================================================
@@ -3542,7 +6237,7 @@ AVISO_PROC = {"p": None}
 
 def trabalhando():
     return bool(ESTADO.get("rodando") or FILA_ESTADO.get("rodando") or CANCEL_ESTADO.get("rodando") or ia_trabalhando()
-                or fila_externa())
+                or fila_externa() or OCUPADO or BAIXAR_ESTADO.get("rodando") or trabalho_externo() or _lock_login_ler())
 
 
 def texto_aviso():
@@ -3552,34 +6247,91 @@ def texto_aviso():
         f = FILA_ESTADO if FILA_ESTADO.get("rodando") else fx
         return f"O {NOME} está trabalhando agora. Não mexa no mouse nem no teclado.\n" + (f.get("etapa") or "")
     if CANCEL_ESTADO.get("rodando"):
-        return f"O {NOME} está cancelando notas. Não mexa no mouse nem no teclado.\n" + (CANCEL_ESTADO.get("etapa") or "")
+        return f"O {NOME} está {'lendo as notas no portal' if CANCEL_ESTADO.get('lendo') else 'cancelando notas'}. Não mexa no mouse nem no teclado.\n" + (CANCEL_ESTADO.get("etapa") or "")
     ia = ia_trabalhando()
     if ESTADO.get("rodando"):
         para = EXECUTORES.get(ESTADO.get("executor") or "", {}).get("nome", "")
-        return (f"O {NOME} está fazendo o login" + (f" para o {para}" if para and para != "Você" else "")
+        return (f"O {NOME} está fazendo o login" + (f" para o {para}" if para and para not in ("Você", NOME) else "")
                 + ". Não toque em nada.\nFazendo o login")
+    if BAIXAR_ESTADO.get("rodando"):
+        return f"O {NOME} está conferindo/baixando notas no portal. Não mexa no mouse nem no teclado.\n" + (BAIXAR_ESTADO.get("etapa") or "")
+    if OCUPADO:
+        return f"O {NOME} está trabalhando agora. Não mexa no mouse nem no teclado.\n" + list(OCUPADO.values())[-1].capitalize()
+    lk = _lock_login_ler()
+    if lk:
+        para = EXECUTORES.get(lk.get("executor") or "", {}).get("nome", "")
+        return (f"O {NOME} está fazendo o login" + (f" para o {para}" if para and para not in ("Você", NOME) else "")
+                + ". Não toque em nada.\nFazendo o login")
+    tx = trabalho_externo()
+    if tx:
+        return f"O {NOME} está {tx.get('o_que') or 'trabalhando'}. Não mexa no mouse nem no teclado.\n" + (tx.get("etapa") or "")
     if ia:
         return (f"O {EXECUTORES[ia['quem']]['nome']} está trabalhando agora. Não toque em nada.\n"
                 f"Quando ele terminar, o aviso some sozinho (ou clique em \"Ele já terminou\" na tela do {NOME})")
-    return ""
+    return f"O {NOME} está trabalhando agora. Não mexa no mouse nem no teclado.\n"
+
+
+AVISO_VIVO = DADOS / "aviso.vivo"
+AVISO_ULT = [0.0]
+
+
+def _sinal_agora(texto=""):
+    """Mostra o aviso já (sem esperar a volta do aviso_loop): tarefa curta também aparece."""
+    AVISO_ULT[0] = time.time()
+    try:
+        DADOS.mkdir(exist_ok=True)
+        SINAL_AVISO.write_text(texto or texto_aviso(), encoding="utf-8")
+    except Exception:
+        pass
+
+
+_ACORDADO = [False]
+
+
+def manter_acordado(ligar):
+    """Enquanto o Espartano trabalha, o Windows não entra em descanso nem desliga por inatividade."""
+    if ligar == _ACORDADO[0] or os.name != "nt":
+        return
+    try:
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if ligar else 0))
+        _ACORDADO[0] = ligar
+    except Exception:
+        pass
 
 
 def aviso_loop():
+    """Mantém o processo do aviso aberto e ESCONDIDO enquanto o Espartano está aberto (assim ele aparece na hora)
+    e escreve o sinal enquanto há trabalho. Depois do fim, o aviso fica mais 3 s (não pisca entre uma etapa e outra)."""
+    falhas, espera = [], 0.0
     while True:
         try:
+            DADOS.mkdir(exist_ok=True)
+            AVISO_VIVO.write_text(str(os.getpid()), encoding="utf-8")
             if trabalhando():
+                AVISO_ULT[0] = time.time()
                 SINAL_AVISO.write_text(texto_aviso(), encoding="utf-8")
-                p = AVISO_PROC["p"]
-                if p is None or p.poll() is not None:
+                manter_acordado(True)
+            elif time.time() - AVISO_ULT[0] < 3 and SINAL_AVISO.exists():
+                os.utime(SINAL_AVISO, None)
+            elif SINAL_AVISO.exists():
+                SINAL_AVISO.unlink(missing_ok=True)
+                manter_acordado(False)
+            p = AVISO_PROC["p"]
+            if (p is None or p.poll() is not None) and time.time() > espera:
+                falhas = [t for t in falhas if time.time() - t < 60]
+                if p is not None:
+                    falhas.append(time.time())
+                if len(falhas) >= 3:  # o aviso não abre (ver dados\aviso_erro.txt): tenta de novo daqui a 1 min
+                    espera, falhas = time.time() + 60, []
+                else:
                     exe = Path(sys.executable)
                     w = exe.with_name("pythonw.exe")
                     AVISO_PROC["p"] = subprocess.Popen([str(w if w.exists() else exe), str(BASE / "espartano.py"), "aviso"],
                                                        cwd=str(BASE), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            elif SINAL_AVISO.exists():
-                SINAL_AVISO.unlink(missing_ok=True)
         except Exception as erro:
             print("Aviso:", erro)
-        time.sleep(1)
+        time.sleep(0.3)
 
 
 def mostrar_aviso():
@@ -3607,34 +6359,93 @@ def mostrar_aviso():
             pass
         janelas.append(t)
         return t
+    try:
+        quem0, _, txt0 = SINAL_AVISO.read_text(encoding="utf-8").partition("\n")
+    except OSError:
+        quem0, txt0 = "", ""
+    visivel = [True]
+    # a mensagem e o selo nascem JUNTO com a borda (antes a borda aparecia primeiro e a mensagem depois)
     for g in ((0, 0, L, B), (0, A - B, L, B), (0, 0, B, A), (L - B, 0, B, A)):
         janela(*g, AZUL)
     faixa = janela(L // 2 - 330, B + 8, 660, 54, "#0F1B2D")
-    titulo = tk.Label(faixa, text="🛡️  O Espartano está trabalhando. Não mexa no mouse nem no teclado.",
+    titulo = tk.Label(faixa, text="🛡️  " + (quem0.strip()[:80] or "O Espartano está trabalhando. Não mexa no mouse nem no teclado."),
                       fg="white", bg="#0F1B2D", font=("Segoe UI", 12, "bold"))
     titulo.pack(fill="x", pady=(6, 0))
-    etapa = tk.Label(faixa, text="", fg="#9CC3FF", bg="#0F1B2D", font=("Segoe UI", 9))
+    etapa = tk.Label(faixa, text=txt0.strip()[:110], fg="#9CC3FF", bg="#0F1B2D", font=("Segoe UI", 9))
     etapa.pack(fill="x")
-    inicio, fase = time.time(), [0]
+    # selo na lateral direita: sempre à vista, mesmo com a faixa coberta ou fora do lugar
+    selo = janela(L - 236 - B - 8, A // 2 - 46, 236, 92, "#0F1B2D")
+    s_ponto = tk.Label(selo, text="●", fg="#2F80FF", bg="#0F1B2D", font=("Segoe UI", 16, "bold"))
+    s_ponto.place(x=10, y=8)
+    s_quem = tk.Label(selo, text="", fg="white", bg="#0F1B2D", font=("Segoe UI", 11, "bold"), anchor="w", justify="left")
+    s_quem.place(x=36, y=10)
+    tk.Label(selo, text="trabalhando agora", fg="#9CC3FF", bg="#0F1B2D", font=("Segoe UI", 9), anchor="w").place(x=36, y=34)
+    tk.Label(selo, text="Não mexa no mouse nem no teclado", fg="#FFD27A", bg="#0F1B2D", font=("Segoe UI", 9, "bold"),
+             anchor="w").place(x=12, y=62)
+
+    def quem_curto(t):
+        for n in ("Claude", "Muse"):
+            if n in t:
+                return "🛡️ " + n
+        return "🛡️ Espartano"
+    s_quem.config(text=quem_curto(quem0))
+    try:
+        fresco = SINAL_AVISO.exists() and time.time() - SINAL_AVISO.stat().st_mtime < 5
+    except OSError:
+        fresco = False
+    if not fresco:  # aberto de antemão (escondido): aparece na hora em que o trabalho começar
+        for t in janelas:
+            t.withdraw()
+        visivel[0] = False
+    raiz.update()
+    fase = [0]
+
+    def mostrar(sim):
+        if visivel[0] == sim:
+            return
+        visivel[0] = sim
+        for t in janelas:
+            try:
+                if sim:
+                    t.deiconify()
+                    t.attributes("-topmost", True)
+                    t.lift()
+                else:
+                    t.withdraw()
+            except Exception:
+                pass
 
     def tique():
         fase[0] = (fase[0] + 1) % 8  # pulso leve (menos trabalho para o Windows redesenhar a tela)
         alfa = 0.55 + 0.35 * abs(4 - fase[0]) / 4
+        agora = time.time()
         try:
-            vivo = SINAL_AVISO.exists() and time.time() - SINAL_AVISO.stat().st_mtime < 6 and time.time() - inicio < 3 * 3600
+            vivo = SINAL_AVISO.exists() and agora - SINAL_AVISO.stat().st_mtime < 5
+            dono = AVISO_VIVO.exists() and agora - AVISO_VIVO.stat().st_mtime < 8
             if vivo:
                 quem, _, txt = SINAL_AVISO.read_text(encoding="utf-8").partition("\n")
                 if quem.strip():
                     titulo.config(text="🛡️  " + quem.strip()[:80])
+                    s_quem.config(text=quem_curto(quem))
                 etapa.config(text=(txt.strip()[:110] or "") + "   ·   'Não sou robô'? Resolva normalmente.")
         except OSError:
-            vivo = False
-        if not vivo:
+            vivo, dono = False, False
+        if not vivo and not dono:  # o Espartano fechou: o aviso fecha junto
             raiz.destroy()
             return
-        for t in janelas[:4]:
-            t.attributes("-alpha", alfa)
-        raiz.after(400, tique)
+        mostrar(vivo)
+        if vivo:
+            for t in janelas[:4]:
+                t.attributes("-alpha", alfa)
+            s_ponto.config(fg="#2F80FF" if fase[0] < 4 else "#9CC3FF")
+            if fase[0] == 0:  # a cada ~2 s volta para cima de tudo (o navegador do portal não cobre o aviso)
+                for t in janelas:
+                    try:
+                        t.attributes("-topmost", True)
+                        t.lift()
+                    except Exception:
+                        pass
+        raiz.after(250 if vivo else 150, tique)
     tique()
     raiz.mainloop()
 
@@ -3693,14 +6504,74 @@ def trazer_espartano():
         if not hs:
             abrir_app(f"http://127.0.0.1:{PORTA_TELA}/")
             return
-        u = ctypes.windll.user32
+        u, k = ctypes.windll.user32, ctypes.windll.kernel32
         for h in hs:
             u.ShowWindow(h, 9)  # SW_RESTORE
+            # o Windows só deixa trocar a janela da frente quem está "na frente": junta a fila de entrada com a da
+            # janela atual, liga e desliga o "sempre visível" e pisca na barra de tarefas se ainda assim não vier
+            atual = u.GetForegroundWindow()
+            t_atual = u.GetWindowThreadProcessId(atual, None) if atual else 0
+            t_meu = k.GetCurrentThreadId()
+            if t_atual and t_atual != t_meu:
+                u.AttachThreadInput(t_meu, t_atual, True)
             u.keybd_event(0x12, 0, 0, 0)  # um "Alt" solto: o Windows deixa trocar a janela da frente
             u.keybd_event(0x12, 0, 2, 0)
+            u.SetWindowPos(h, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)  # HWND_TOPMOST, sem mover/redimensionar
+            u.SetWindowPos(h, -2, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)  # HWND_NOTOPMOST: fica na frente, sem travar
+            u.BringWindowToTop(h)
             u.SetForegroundWindow(h)
+            if t_atual and t_atual != t_meu:
+                u.AttachThreadInput(t_meu, t_atual, False)
+            if u.GetForegroundWindow() != h:
+                u.FlashWindow(h, True)
     except Exception as erro:
         print("Trazer a tela:", erro)
+
+
+ARQ_EMITIDA = DADOS / "emitida_aviso.txt"
+
+
+def aviso_emitida(texto):
+    """Nota de verdade emitida: além de trazer a tela, abre uma janelinha SEMPRE POR CIMA de todas as outras, que só
+    some quando a pessoa clica (o Windows às vezes não deixa o navegador vir para a frente sozinho)."""
+    try:
+        DADOS.mkdir(exist_ok=True)
+        ARQ_EMITIDA.write_text(texto, encoding="utf-8")
+        exe = Path(sys.executable)
+        w = exe.with_name("pythonw.exe")
+        subprocess.Popen([str(w if w.exists() else exe), str(BASE / "espartano.py"), "emitida-aviso"], cwd=str(BASE),
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception as erro:
+        print("Aviso de nota emitida:", erro)
+
+
+def mostrar_emitida():
+    """Roda no processo do aviso (python espartano.py emitida-aviso)."""
+    import tkinter as tk
+    texto = ARQ_EMITIDA.read_text(encoding="utf-8") if ARQ_EMITIDA.exists() else "Nota emitida."
+    r = tk.Tk()
+    r.title(f"{NOME}: nota emitida")
+    r.attributes("-topmost", True)
+    r.configure(bg="#0F1B2D")
+    r.resizable(False, False)
+    L = r.winfo_screenwidth()
+    r.geometry(f"520x210+{(L - 520) // 2}+60")
+    tk.Label(r, text="✅ " + texto.split("\n")[0], bg="#0F1B2D", fg="#39DEAE", font=("Segoe UI", 18, "bold"), wraplength=480).pack(pady=(22, 6))
+    tk.Label(r, text="\n".join(texto.split("\n")[1:]) or f"Abra o {NOME} para baixar o PDF e o XML.", bg="#0F1B2D", fg="#ffffff",
+             font=("Segoe UI", 11), wraplength=480).pack(pady=(0, 14))
+    f = tk.Frame(r, bg="#0F1B2D"); f.pack()
+
+    def abrir():
+        r.destroy()
+        trazer_espartano()
+    tk.Button(f, text=f"Abrir o {NOME}", command=abrir, bg="#39DEAE", fg="#06231b", font=("Segoe UI", 11, "bold"),
+              relief="flat", padx=18, pady=6).pack(side="left", padx=8)
+    tk.Button(f, text="Fechar", command=r.destroy, bg="#24324a", fg="#ffffff", font=("Segoe UI", 11), relief="flat",
+              padx=18, pady=6).pack(side="left", padx=8)
+    r.bell()
+    r.after(200, lambda: (r.lift(), r.focus_force()))
+    r.after(1500, lambda: r.attributes("-topmost", True))
+    r.mainloop()
 
 
 def _downloads():
@@ -3819,6 +6690,7 @@ def downloads_esperar_app(ids):
                                "em até ~6 minutos). Se o app já estava aberto, clique em Sincronizar nele. Eu aviso quando chegar."}
 
 
+@com_aviso("baixando PDFs no portal")
 async def _baixar_danfse(chaves_destinos):
     """Baixa o PDF (DANFSe) pelo portal já logado: /Notas/Download/DANFSe/<chave>. Só aceita resposta em PDF
     (se o portal pedir o "não sou robô", não contorna: devolve vazio e o PDF fica para o app ou para a pessoa)."""
@@ -3838,6 +6710,7 @@ async def _baixar_danfse(chaves_destinos):
     return ok
 
 
+@com_aviso("baixando as notas")
 def downloads_baixar(ids):
     """Copia o XML das notas atualizadas para notas\\ da empresa e baixa o PDF (DANFSe) pelo portal logado; o que o
     portal não entregar fica para o app Baixar NFS-e (Zip > PDF/DANFSe)."""
@@ -3943,6 +6816,9 @@ def avisar(quem, cnpj, numero="", chave="", fim=False, teste=False, baixar=""):
         downloads_mudar([item["id"]], visto=True, escolha="portal")
         portal_ir("/Notas/Rascunhos" if item.get("simulada") else "/Notas/Emitidas")
     trazer_espartano()
+    if item and not item.get("simulada") and not baixar:
+        aviso_emitida(f"NFS-e nº {numero or chave[23:36].lstrip('0')} emitida às {time.strftime('%H:%M')}\n"
+                      f"Avisado pelo {EXECUTORES[quem]['nome']}. Clique em Abrir o {NOME} para baixar o PDF e o XML.")
     return {"ok": True, "item": item}
 
 
@@ -3986,9 +6862,39 @@ ARQ_LOGIN_LOCK = DADOS / "login.lock"
 CANCEL_ESTADO = {"rodando": False, "cnpj": "", "etapa": "", "mensagem": "", "resultados": {}}
 
 
+def pid_vivo(pid):
+    """O processo ainda existe? (trava de login de um Espartano que fechou no meio não deve segurar 6 min)"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid == os.getpid():
+        return True
+    if os.name == "nt":
+        try:
+            k = ctypes.windll.kernel32
+            h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                return False
+            code = ctypes.c_ulong()
+            ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+            k.CloseHandle(h)
+            return bool(ok) and code.value == 259  # STILL_ACTIVE
+        except Exception:
+            return True
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
 def _lock_login_ler():
     lk = _ler(ARQ_LOGIN_LOCK, None)
     if lk and time.time() - float(lk.get("desde") or 0) < 6 * 60:
+        if lk.get("pid") and not pid_vivo(lk["pid"]):
+            ARQ_LOGIN_LOCK.unlink(missing_ok=True)  # quem travou fechou no meio do login
+            return None
         return lk
     return None
 
@@ -4025,7 +6931,7 @@ def publicar_fila():
     """Deixa o andamento da fila num arquivo: a tela acompanha mesmo quando a emissão começou pelo terminal."""
     try:
         DADOS.mkdir(exist_ok=True)
-        _gravar(ARQ_FILA_ESTADO, {**{k: FILA_ESTADO[k] for k in ("rodando", "cnpj", "etapa", "teste", "mensagem")},
+        _gravar(ARQ_FILA_ESTADO, {**{k: FILA_ESTADO.get(k) for k in ("rodando", "cnpj", "etapa", "teste", "mensagem", "sequencia")},
                                   "pid": os.getpid(), "em": time.time()})
     except Exception:
         pass
@@ -4051,7 +6957,7 @@ def trabalho_loop():
         try:
             o = None
             if CANCEL_ESTADO.get("rodando"):
-                o = {"o_que": "cancelando notas", "etapa": CANCEL_ESTADO.get("etapa") or ""}
+                o = {"o_que": "lendo as notas" if CANCEL_ESTADO.get("lendo") else "cancelando notas", "etapa": CANCEL_ESTADO.get("etapa") or ""}
             elif BAIXAR_ESTADO.get("rodando"):
                 o = {"o_que": "conferindo/baixando notas", "etapa": BAIXAR_ESTADO.get("etapa") or ""}
             elif APRENDER_ESTADO.get("rodando"):
@@ -4087,7 +6993,8 @@ def em_andamento():
     fx = fila_externa()
     if FILA_ESTADO.get("rodando") or fx:
         f = FILA_ESTADO if FILA_ESTADO.get("rodando") else fx
-        return {"cnpj": f["cnpj"], "executor": "espartano", "o_que": "fila", "teste": bool(f.get("teste")), "etapa": f.get("etapa") or ""}
+        return {"cnpj": f["cnpj"], "executor": "espartano", "o_que": "fila", "teste": bool(f.get("teste")), "etapa": f.get("etapa") or "",
+                "sequencia": bool(f.get("sequencia"))}
     if CANCEL_ESTADO.get("rodando"):
         return {"cnpj": CANCEL_ESTADO["cnpj"], "executor": "espartano", "o_que": "cancelar"}
     lk = _lock_login_ler()
@@ -4112,7 +7019,7 @@ def ocupado():
         o = {"o_que": "aprendendo os modelos de emissão", "quem": "Espartano",
              "etapa": f"{APRENDER_ESTADO.get('atual', '')} · {APRENDER_ESTADO.get('etapa', '')}".strip(" ·")}
     elif CANCEL_ESTADO.get("rodando"):
-        o = {"o_que": "cancelando notas", "quem": "Espartano", "etapa": CANCEL_ESTADO.get("etapa") or ""}
+        o = {"o_que": "lendo as notas" if CANCEL_ESTADO.get("lendo") else "cancelando notas", "quem": "Espartano", "etapa": CANCEL_ESTADO.get("etapa") or ""}
     elif BAIXAR_ESTADO.get("rodando"):
         o = {"o_que": "conferindo/baixando notas", "quem": "Espartano", "etapa": BAIXAR_ESTADO.get("etapa") or ""}
     elif ESTADO.get("rodando") or lk:
@@ -4120,6 +7027,8 @@ def ocupado():
     elif ia:
         o = {"o_que": "trabalhando no portal", "quem": EXECUTORES[ia["quem"]]["nome"], "etapa": "",
              "ate": time.strftime("%H:%M", time.localtime(ia["ate"]))}
+    elif OCUPADO:
+        o = {"o_que": list(OCUPADO.values())[-1], "quem": "Espartano", "etapa": ""}
     elif trabalho_externo():
         t = trabalho_externo()
         o = {"o_que": t["o_que"], "quem": "Espartano (tela)", "etapa": t.get("etapa") or ""}
@@ -4146,8 +7055,42 @@ JS_EMITIDAS = r"""() => [...document.querySelectorAll('table tbody tr')].filter(
 })"""
 
 
+def _ids_fora(cnpj, ids):
+    """Fichas pedidas por --ids que a fila não vai processar, com o motivo (o resumo conta todas)."""
+    if not ids:
+        return []
+    itens = {x["id"]: x for x in fila_ler(cnpj)}
+    out = []
+    for i in [x.strip() for x in ids.split(",") if x.strip()]:
+        x = itens.get(i)
+        if not x:
+            out.append(f"{i}: não existe na fila desta empresa")
+        elif x["status"] != "pronta":
+            erros = ((x.get("validacao") or {}).get("erros") or [])
+            out.append(f"{i}: está como \"{x['status']}\", não pronta" + (": " + "; ".join(erros)[:300] if erros else ""))
+    return out
+
+
+def portal_ja_logado(cnpj):
+    """O navegador do Espartano já está logado no portal nesta empresa? (a fila no terminal não sabe do login da tela)"""
+    if not nav_ativo():
+        return False
+    async def ver():
+        from playwright.async_api import async_playwright
+        async with async_playwright() as p:
+            b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}", timeout=8000)
+            for pg in [pg for c in b.contexts for pg in c.pages if _logado(pg.url)]:
+                if (await _identidade(pg))[0] == so_digitos(cnpj):
+                    return True
+            return False
+    try:
+        return bool(asyncio.run(asyncio.wait_for(ver(), 12)))
+    except Exception:
+        return False
+
+
 async def _pagina_portal(p):
-    b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}")
+    b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}", timeout=25000)
     pgs = [pg for c in b.contexts for pg in c.pages if "nfse.gov.br" in pg.url]
     if not pgs:
         raise ValueError("O portal não está aberto. Clique em Acessar portal e tente de novo.")
@@ -4293,29 +7236,55 @@ def indice_notas(cnpj):
     return notas
 
 
-def _periodo(f):
-    """f: periodo = 7 | 60 | mes | personalizado; mes = AAAA-MM; de/ate = AAAA-MM-DD."""
+def _periodo(f, avisos=None):
+    """f: periodo = 7 | 60 | mes | ano | personalizado; mes = AAAA-MM; de/ate = AAAA-MM-DD. Dado inválido = ValueError
+    com explicação; período vazio ou invertido é ajustado e explicado em avisos."""
+    avisos = avisos if avisos is not None else []
     hoje = time.strftime("%Y-%m-%d")
     p = str(f.get("periodo") or "7")
     if p.isdigit():
+        if not 0 < int(p) <= 3660:
+            raise ValueError("Período inválido: use de 1 a 3660 dias.")
         return time.strftime("%Y-%m-%d", time.localtime(time.time() - int(p) * 86400)), hoje
     if p == "mes":
-        mes = f.get("mes") or time.strftime("%Y-%m")
-        a, m = int(mes[:4]), int(mes[5:7])
+        mes = str(f.get("mes") or time.strftime("%Y-%m")).strip()
+        m_ = re.fullmatch(r"(\d{4})-(\d{2})", mes)
+        if not m_ or not 1 <= int(m_[2]) <= 12 or not 2000 <= int(m_[1]) <= 2100:
+            raise ValueError(f"Mês inválido: \"{mes[:20]}\". Use ano e mês, por exemplo 2026-11.")
+        a, m = int(m_[1]), int(m_[2])
         fim = f"{a + (m == 12)}-{1 if m == 12 else m + 1:02d}-01"
         ultimo = time.strftime("%Y-%m-%d", time.localtime(time.mktime(time.strptime(fim, "%Y-%m-%d")) - 86400))
         return f"{mes}-01", ultimo
     if p == "ano":
-        a = str(f.get("ano") or time.strftime("%Y"))
+        a = str(f.get("ano") or time.strftime("%Y")).strip()
+        if not re.fullmatch(r"\d{4}", a) or not 2000 <= int(a) <= 2100:
+            raise ValueError(f"Ano inválido: \"{a[:20]}\". Use 4 números, por exemplo 2026.")
         return f"{a}-01-01", f"{a}-12-31"
-    de, ate = f.get("de") or hoje, f.get("ate") or hoje
-    return (de, ate) if de <= ate else (ate, de)
+    if p != "personalizado":
+        raise ValueError(f"Período desconhecido: {p[:20]}.")
+    de, ate = str(f.get("de") or "").strip(), str(f.get("ate") or "").strip()
+    for rot, v in (("De", de), ("Até", ate)):
+        if v:
+            try:
+                time.strptime(v, "%Y-%m-%d")
+            except ValueError:
+                raise ValueError(f"Data \"{rot}\" inválida: {v[:20]}. Use o calendário do campo.")
+    if not de and not ate:
+        avisos.append("Período personalizado sem datas: busquei só hoje. Escolha \"De\" e \"Até\" para outro período.")
+    elif not de or not ate:
+        avisos.append(f"Faltou a data \"{'De' if not de else 'Até'}\": usei {'a mesma data' if not de else 'hoje'}.")
+    de, ate = de or ate or hoje, ate or hoje
+    if de > ate:
+        avisos.append(f"As datas estavam invertidas: busquei de {_br(ate)} a {_br(de)}.")
+        de, ate = ate, de
+    return de, ate
 
 
 def notas_buscar(cnpj, filtro):
     """Lista as notas do app no período, com os filtros da tela (tipo, situação)."""
     e = empresa(cnpj)
-    de, ate = _periodo(filtro)
+    avisos = []
+    de, ate = _periodo(filtro, avisos)
     tipo = filtro.get("tipo") or "emitidas"
     sit = filtro.get("situacao") or "todas"
     out = []
@@ -4334,7 +7303,7 @@ def notas_buscar(cnpj, filtro):
                                                 "tomador", "emitente")} | {"pdf_app": pdf.exists()})
     out.sort(key=lambda x: (x["data"], x["numero"].zfill(13)), reverse=True)
     conf = _ler(DADOS / f"conferencia_{e['cnpj']}.json", {})
-    return {"ok": True, "de": de, "ate": ate, "notas": out, "app": BAIXAR_APP_DIR.exists(),
+    return {"ok": True, "de": de, "ate": ate, "notas": out, "app": BAIXAR_APP_DIR.exists(), "avisos": avisos,
             "conferencia": {k: v for k, v in conf.items() if k != "situacoes"} or None}
 
 
@@ -4514,7 +7483,71 @@ def escolher_pasta():
     return {"ok": bool(p), "pasta": p}
 
 
-def notas_baixar(cnpj, chaves, destino="", lembrar=False):
+def notas_planilha(cnpj, filtro, chaves=None):
+    """Relatório em planilha (.xlsx; .csv se faltar o openpyxl) das notas do app Baixar NFS-e no período, no formato
+    da lista do portal: número, chave, datas, prestador, tomador, serviço, valor, situação. Lê só os arquivos do app."""
+    import io
+    e = empresa(cnpj)
+    lista = notas_buscar(e["cnpj"], filtro)["notas"]
+    if chaves:
+        quer = {so_chave(c) for c in chaves}
+        lista = [n for n in lista if n["chave"] in quer]
+    if not lista:
+        raise ValueError("Nenhuma nota no período escolhido para pôr na planilha.")
+    idx = indice_notas(e["cnpj"])
+    cab = ["Número", "Chave de acesso", "Data de emissão", "Competência", "Tipo", "Situação", "CPF/CNPJ do prestador",
+           "Prestador", "CPF/CNPJ do tomador", "Tomador", "Código de serviço", "Descrição", "Valor do serviço (R$)"]
+    linhas = []
+    for n in lista:
+        nome_p = nome_t = desc = ""
+        try:
+            raiz = _xml_seguro(Path(idx[n["chave"]]["xml"]).read_bytes())
+            def tx(tag, dentro):
+                for b in raiz.iter():
+                    if b.tag.rsplit("}", 1)[-1] == dentro:
+                        for el in b.iter():
+                            if el.tag.rsplit("}", 1)[-1] == tag and (el.text or "").strip():
+                                return el.text.strip()
+                return ""
+            nome_p, nome_t = tx("xNome", "emit"), tx("xNome", "toma")
+            desc = tx("xDescServ", "serv") or tx("xDescServ", "cServ")
+        except Exception:
+            pass
+        v = _num_br(n.get("valor"))  # no XML o valor vem com ponto decimal (150.00)
+        linhas.append([n["numero"], n["chave"], _br(n["data"]) if n.get("data") else "", _br(n["competencia"]) if n.get("competencia") else "",
+                       n["tipo"], "Cancelada" if n["situacao"] != "regular" else "Normal", doc_fmt(n.get("emitente") or ""), nome_p,
+                       doc_fmt(n.get("tomador") or "") if n.get("tomador") else "", nome_t, n.get("servico", ""), desc[:300], v])
+    nome = re.sub(r'[\\/:*?"<>|]', "", e.get("fantasia") or e.get("razao") or e["cnpj"])[:50].strip()
+    try:
+        import openpyxl
+        from openpyxl.styles import Font, PatternFill
+    except Exception:  # sem openpyxl (ou quebrado): vai em CSV, que o Excel abre igual
+        openpyxl = None
+    if openpyxl:
+        wb = openpyxl.Workbook(); wb.properties.creator = f"Espartano · {AUTORIA['nome']}"; ws = wb.active; ws.title = "Notas"
+        ws.append(cab)
+        for c in ws[1]:
+            c.font = Font(bold=True, color="FFFFFF"); c.fill = PatternFill("solid", fgColor="1F3A5F")
+        for l in linhas:
+            ws.append(l)
+        ws.append([""] * 11 + ["Total", sum(l[-1] for l in linhas)])
+        for col, w in zip("ABCDEFGHIJKLM", (10, 52, 13, 13, 12, 11, 20, 34, 20, 34, 12, 50, 16)):
+            ws.column_dimensions[col].width = w
+        for r in ws.iter_rows(min_row=2, min_col=13, max_col=13):
+            r[0].number_format = '#,##0.00'
+        buf = io.BytesIO(); wb.save(buf)
+        arq, dados = f"Notas {nome}.xlsx", buf.getvalue()
+    else:
+        import csv
+        s_ = io.StringIO(); w = csv.writer(s_, delimiter=";"); w.writerow(cab)
+        for l in linhas:
+            w.writerow(l[:-1] + [_valor_br(l[-1])])
+        arq, dados = f"Notas {nome}.csv", ("\ufeff" + s_.getvalue()).encode("utf-8")
+    return {"ok": True, "nome": arq, "base64": base64.b64encode(dados).decode(), "notas": len(linhas),
+            "total": _valor_br(sum(l[-1] for l in linhas))}
+
+
+def notas_baixar(cnpj, chaves, destino="", lembrar=False, formato="ambos"):
     """Copia o XML das notas marcadas (do app Baixar NFS-e) e baixa o PDF (DANFSe) pelo portal logado.
     destino vazio = pasta Downloads (ou a pasta padrão salva). Roda em segundo plano."""
     e = empresa(cnpj)
@@ -4542,10 +7575,13 @@ def notas_baixar(cnpj, chaves, destino="", lembrar=False):
             for n in alvo:
                 canc = n.get("situacao") != "regular"
                 base = final / f"NFSe {n['numero']} - {n['tipo']}{' - CANCELADA' if canc else ''} - {n['chave']}"
-                shutil.copy2(n["xml"], base.with_suffix(".xml"))
-                xmls += 1
-                if canc and n.get("evento_xml") and Path(n["evento_xml"]).exists():  # junto, o XML do evento de cancelamento
-                    shutil.copy2(n["evento_xml"], final / f"NFSe {n['numero']} - evento de cancelamento - {n['chave']}.xml")
+                if formato in ("xml", "ambos"):
+                    shutil.copy2(n["xml"], base.with_suffix(".xml"))
+                    xmls += 1
+                    if canc and n.get("evento_xml") and Path(n["evento_xml"]).exists():  # junto, o XML do evento de cancelamento
+                        shutil.copy2(n["evento_xml"], final / f"NFSe {n['numero']} - evento de cancelamento - {n['chave']}.xml")
+                if formato == "xml":
+                    continue
                 pdf_app = Path(n["xml"]).with_suffix(".pdf")
                 if pdf_app.exists():
                     shutil.copy2(pdf_app, base.with_suffix(".pdf"))
@@ -4555,9 +7591,15 @@ def notas_baixar(cnpj, chaves, destino="", lembrar=False):
             pdf_portal = []  # o portal só entrega o PDF depois do "não sou robô" (é da pessoa)
             sem = len(faltam_pdf) - len(pdf_portal)
             BAIXAR_ESTADO["resultado"] = {"pasta": str(final), "xml": xmls, "pdf": pdfs_app + len(pdf_portal), "sem_pdf": sem}
-            BAIXAR_ESTADO["mensagem"] = (f"✅ {xmls} XML e {pdfs_app + len(pdf_portal)} PDF salvos em {final}."
-                                         + (f" PDF (DANFSe) de {sem} nota(s): gere no app Baixar NFS-e (marque as notas → Zip > PDF/DANFSe) "
-                                            "ou baixe no portal (o \"não sou robô\" é seu)." if sem else ""))
+            npdf = pdfs_app + len(pdf_portal)
+            dica = (f"Para o PDF (DANFSe) de {sem} nota(s): gere no app Baixar NFS-e (marque as notas → Zip > PDF/DANFSe) "
+                    "ou baixe no portal (o \"não sou robô\" é seu).") if sem else ""
+            if not xmls and not npdf:  # nada salvo: o motivo vem primeiro, nunca com ✅
+                motivo = (f"⚠ Nenhum arquivo salvo: nenhuma das {sem} nota(s) tem o PDF pronto no app Baixar NFS-e (você pediu só PDF). "
+                          if formato == "pdf" and sem else "⚠ Nenhum arquivo salvo: não achei os arquivos destas notas no app Baixar NFS-e. ")
+                BAIXAR_ESTADO["mensagem"] = motivo + dica
+            else:
+                BAIXAR_ESTADO["mensagem"] = (("✅ " if not sem else "🟡 ") + f"{xmls} XML e {npdf} PDF salvos em {final}." + (" " + dica if dica else ""))
             comunicar(e, NOME, f"Baixei {xmls} nota(s) (XML) e {pdfs_app + len(pdf_portal)} PDF para a pasta escolhida.")
             try:
                 os.startfile(str(final))
@@ -4627,6 +7669,7 @@ def cancelar_listar(cnpj, paginas=4):
         raise ValueError("O portal está logado em outra empresa. Entre nesta empresa primeiro.")
     livre_para("ler as notas")
 
+    @com_aviso("lendo as notas para cancelar")
     async def ler():
         from playwright.async_api import async_playwright
         async with async_playwright() as p:
@@ -4641,7 +7684,7 @@ def cancelar_listar(cnpj, paginas=4):
                 if len(linhas) < 15:
                     break
             return notas
-    CANCEL_ESTADO.update(rodando=True, cnpj=e["cnpj"], etapa="Lendo as notas emitidas no portal", mensagem="")
+    CANCEL_ESTADO.update(rodando=True, cnpj=e["cnpj"], etapa="Lendo as notas emitidas no portal", mensagem="", lendo=True)
     try:
         notas = asyncio.run(ler())
     finally:
@@ -4665,7 +7708,7 @@ def cancelar_notas(cnpj, chaves, motivo, justificativa, confirmacao, conferido=F
     if ESTADO.get("cnpj") and so_digitos(ESTADO["cnpj"]) != e["cnpj"]:
         raise ValueError("O portal está logado em outra empresa. Entre nesta empresa primeiro.")
     livre_para("cancelar")
-    CANCEL_ESTADO.update(rodando=True, cnpj=e["cnpj"], etapa="", mensagem="", resultados={})
+    CANCEL_ESTADO.update(rodando=True, cnpj=e["cnpj"], etapa="", mensagem="", resultados={}, lendo=False)
 
     def rodar():
         ok = 0
@@ -4793,10 +7836,11 @@ def portal_ir(caminho):
     """Leva a aba do portal (a única) para uma página, sem abrir aba nova."""
     url = PORTAL + caminho
 
+    @com_aviso("abrindo o portal")
     async def ir():
         from playwright.async_api import async_playwright
         async with async_playwright() as p:
-            b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}")
+            b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}", timeout=25000)
             pgs = [pg for c in b.contexts for pg in c.pages if "nfse.gov.br" in pg.url]
             if not pgs:
                 return False
@@ -4820,6 +7864,1126 @@ COLUNAS_PLANILHA = [("competencia", "Data de competência (dd/mm/aaaa)"), ("toma
                     ("complementar", "Código complementar municipal"), ("nbs", "NBS"), ("descricao", "Descrição do serviço"),
                     ("valor", "Valor (R$)"), ("iss_retido", "ISS retido (sim/não)"), ("aliquota_iss", "Alíquota do Simples (%)"),
                     ("municipio_prestacao", "Local da prestação (Município/UF)"), ("info_complementar", "Informações complementares")]
+
+
+def buscar_cep(cep):
+    """Endereço pelo CEP (ViaCEP). Só o CEP sai do computador. Desligado junto com consultar_receita."""
+    d = so_digitos(cep)
+    if len(d) != 8 or not consultar_receita_ligado():
+        return None
+    try:
+        req = urllib.request.Request(f"https://viacep.com.br/ws/{d}/json/", headers={"User-Agent": f"{NOME}/{VERSAO}"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            v = json.loads(r.read().decode("utf-8"))
+        if v.get("erro"):
+            return None
+        return {"logradouro": v.get("logradouro", ""), "bairro": v.get("bairro", ""), "ibge": v.get("ibge", ""),
+                "municipio": v.get("localidade", ""), "uf": v.get("uf", "")}
+    except Exception:
+        return None
+
+
+# ---------- fila por planilha ou lista colada ----------
+# ESPARTANO-AUTORIA: Márcio Felipe Barros Medeiros · https://github.com/MS016563O-FelipeBarros · distribuído de forma gratuita
+LOTE_COLUNAS = [("tomador", "CPF/CNPJ do tomador *"), ("valor", "Valor (R$) *"), ("servico", "Código do serviço"),
+                ("aliquota_iss", "Alíquota do Simples (%)"), ("observacao", "Observação (vai no fim da descrição)"),
+                ("descricao", "Descrição completa (opcional: troca a do modelo)"), ("email", "E-mail do tomador"),
+                ("cep", "CEP (opcional)"), ("numero", "Número (opcional; com CEP, obrigatório)"), ("complemento", "Complemento"),
+                ("faturamento", "Forma de faturamento (opcional: boleto, PIX…)"),
+                ("municipio", "Município da prestação (se não for o da empresa)"), ("competencia", "Data de competência (dd/mm/aaaa)"), ("nome", "Nome (só para você conferir)"),
+                ("nbs", "NBS (opcional: vem do padrão do serviço)"), ("complementar", "Código complementar municipal (opcional: vem do padrão)")]
+LOTE_SINONIMOS = {  # cabeçalhos de outras planilhas (ex.: lista de clientes): o que não bater é ignorado
+    "tomador": ("cpf/cnpj", "cnpj/cpf", "cpf ou cnpj", "cnpj ou cpf", "documento", "doc", "tomador", "cnpj", "cpf", "inscricao"),
+    "valor": ("valor", "valor atual", "valor da nota", "total", "valor r$", "vlr", "honorarios", "honorario", "mensalidade",
+              "preco", "valor do servico", "valor bruto", "montante", "quantia", "cobranca", "parcela"),
+    "servico": ("codigo do servico", "cod servico", "codigo servico", "servico", "item lc", "cod. servico"),
+    "aliquota_iss": ("aliquota", "aliquota do simples", "simples"),
+    "observacao": ("observacao", "obs", "observacoes"),
+    "descricao": ("descricao", "discriminacao", "descricao completa"),
+    "email": ("e-mail", "email", "e mail"),
+    "faturamento": ("forma de faturamento", "faturamento", "forma de pagamento", "forma pagamento", "pagamento"),
+    "municipio": ("municipio da prestacao", "local da prestacao", "municipio", "cidade", "local"),
+    "cep": ("cep",), "numero": ("numero", "nº", "n°", "num"), "complemento": ("complemento",),
+    "competencia": ("competencia", "data de competencia", "data"),
+    "nome": ("nome", "cliente", "razao social", "tomador nome", "razao"),
+    "nbs": ("nbs", "codigo nbs", "cod nbs"),
+    "complementar": ("complementar", "codigo complementar", "cod complementar", "complementar municipal", "cod. complementar")}
+
+
+def _norm_cab(t):
+    t = _sem_acento(str(t or "")).lower().replace("*", "").split("(")[0]
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9/º°. -]", "", t)).strip(" .")
+
+
+def _servicos_empresa(e):
+    """Serviços da empresa, do mais usado/recente para o menos: [{codigo, nome, n, descricao}]."""
+    m = modelo_empresa(e["cnpj"])
+    if not m["codigos"]:  # nada aprendido ainda: sugere pelo CNAE
+        return [{"codigo": _cod_fmt(d), "nome": nome_servico(d), "n": 0, "descricao": "", "cnae": True}
+                for d in servicos_do_cnae(e)]
+    lim = time.strftime("%Y-%m", time.localtime(time.time() - 92 * 86400))  # pesa os últimos 3 meses
+    itens = sorted(m["codigos"].items(), key=lambda kv: (str(kv[1].get("ultimo_mes") or "") >= lim, int(kv[1].get("n") or 0),
+                                                         kv[1].get("ultimo_mes") or ""), reverse=True)
+    return [{"codigo": _cod_fmt(d), "nome": nome_servico(d), "n": int(v.get("n") or 0), "descricao": v.get("descricao", "")}
+            for d, v in itens]
+
+
+DESC_PJ = ("uso industrial e comercial", "uso comercial e industrial", "industrial e comercial", "comercial e industrial",
+           "uso comercial", "uso industrial", "pessoa juridica")
+DESC_PF = "uso residencial e doméstico"
+
+
+def descricao_sugerida(e, codigo, pf, competencia=""):
+    """Descrição do modelo do serviço, ajustada para pessoa física (residencial/doméstico) ou jurídica
+    (comercial/industrial). É só sugestão: a pessoa confere e muda na lista."""
+    v = modelo_empresa(e["cnpj"])["codigos"].get(_cod6(codigo)) or {}
+    base = descricao_do_mes(v.get("descricao", ""), competencia) if v.get("descricao") else ""
+    if not base:
+        return ""
+    baixo = _sem_acento(base).lower()
+    if pf:
+        for x in DESC_PJ:
+            i = baixo.find(x)
+            if i >= 0:
+                return base[:i] + DESC_PF + base[i + len(x):]
+        return base
+    for x in ("uso residencial e domestico", "uso residencial", "uso domestico", "residencial e domestico", "pessoa fisica"):
+        i = baixo.find(x)
+        if i >= 0:
+            return base[:i] + "uso industrial e comercial" + base[i + len(x):]
+    return base
+
+
+def lote_planilha_xlsx(cnpj):
+    """Planilha para preencher, já com a empresa no topo e os serviços dela (informativo)."""
+    import io
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment
+    e = empresa(cnpj)
+    servs = _servicos_empresa(e)
+    al = (modelo_empresa(e["cnpj"]).get("aliquota_sn") or {}).get("valor", "")
+    wb = openpyxl.Workbook()
+    wb.properties.creator = f"Espartano · {AUTORIA['nome']}"
+    ws = wb.active
+    ws.title = "Notas"
+    ws["A1"] = f"Empresa que vai EMITIR as notas: {e.get('razao') or ''}"
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = f"CNPJ: {doc_fmt(e['cnpj'])}   ·   Regime: {regime_de(e) or 'não informado'}" + (f"   ·   Alíquota do Simples do mês: {al}%" if al else "")
+    ws["A3"] = ("Serviços desta empresa (só informativo; pode usar outros): "
+                + ("; ".join(f"{x['codigo']} ({x['n']} nota(s))" for x in servs[:8]) or "nenhum aprendido ainda"))
+    ws["A4"] = ("Uma nota por linha. * = obrigatório. Endereço (CEP, número, complemento) é opcional, também para CPF. Sem código do serviço, o Espartano sugere o "
+                "que a empresa usa. Não mude a linha 6 (cabeçalho).")
+    ws["A4"].font = Font(italic=True, color="666666")
+    for i, (_, t) in enumerate(LOTE_COLUNAS, start=1):
+        c = ws.cell(row=6, column=i, value=t)
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="1F3A5F")
+        c.alignment = Alignment(wrap_text=True, vertical="center")
+        ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = 30 if i in (5, 6) else 20
+    ws.row_dimensions[6].height = 34
+    for r in range(7, 207):  # texto: o Excel não come os zeros do CPF/CNPJ e do CEP
+        for col in (1, 8):
+            ws.cell(row=r, column=col).number_format = "@"
+    ws.freeze_panes = "A7"
+    s2 = wb.create_sheet("Serviços")
+    s2.append(["Código", "Grupo", "Notas emitidas", "Descrição do modelo"])
+    for x in servs:
+        s2.append([x["codigo"], x["nome"], x["n"], x["descricao"]])
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def lote_planilha_varias_xlsx():
+    """Planilha para notas de VÁRIAS empresas: 1ª coluna = empresa que emite (CNPJ ou nome do cadastro).
+    A aba Empresas lista as cadastradas NESTE computador (a planilha fica no PC; não vai para nenhum lugar)."""
+    import io
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment
+    wb = openpyxl.Workbook()
+    wb.properties.creator = f"Espartano · {AUTORIA['nome']}"
+    ws = wb.active
+    ws.title = "Notas"
+    ws["A1"] = "Notas de VÁRIAS empresas: em cada linha, a empresa que vai EMITIR a nota"
+    ws["A1"].font = Font(bold=True, size=14)
+    ws["A2"] = ("Coluna Empresa: o CNPJ (melhor) ou o nome como está no cadastro do Espartano (veja a aba Empresas). "
+                "Empresa que o Espartano não reconhecer: a linha é recusada e ele diz o porquê.")
+    ws["A3"] = "O Espartano separa por empresa, confere cada uma e põe na fila de cada empresa. Depois: emitir em sequência."
+    ws["A4"] = "Uma nota por linha. * = obrigatório. Endereço (CEP, número, complemento) é opcional, também para CPF. Não mude a linha 6 (cabeçalho)."
+    ws["A4"].font = Font(italic=True, color="666666")
+    cols = ["Empresa que emite (CNPJ ou nome) *"] + [t for _, t in LOTE_COLUNAS]
+    for i, t in enumerate(cols, start=1):
+        c = ws.cell(row=6, column=i, value=t)
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="5B2C83" if i == 1 else "1F3A5F")
+        c.alignment = Alignment(wrap_text=True, vertical="center")
+        ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = 34 if i == 1 else 30 if i in (6, 7) else 20
+    ws.row_dimensions[6].height = 34
+    for r in range(7, 307):
+        for col in (1, 2, 9):
+            ws.cell(row=r, column=col).number_format = "@"
+    ws.freeze_panes = "B7"
+    s2 = wb.create_sheet("Empresas")
+    s2.append(["CNPJ", "Razão social", "Nome fantasia", "Regime"])
+    for c, e in sorted(empresas().items(), key=lambda x: (x[1].get("razao") or "")):
+        s2.append([doc_fmt(c), e.get("razao") or "", e.get("fantasia") or "", regime_de(e) or ""])
+    s2.column_dimensions["A"].width, s2.column_dimensions["B"].width, s2.column_dimensions["C"].width = 22, 40, 28
+    b = io.BytesIO()
+    wb.save(b)
+    return b.getvalue()
+
+
+def _cel(v):
+    if v is None:
+        return ""
+    if hasattr(v, "strftime"):
+        return v.strftime("%d/%m/%Y")
+    if isinstance(v, float):
+        return f"{v:.2f}".replace(".", ",") if v != int(v) or v < 1e6 else str(int(v))
+    return str(v).strip()
+
+
+def _lote_tabela(nome, conteudo_b64="", texto=""):
+    """Linhas cruas (listas de textos) de uma planilha (.xlsx/.csv) ou de um texto colado (Excel, TXT).
+    Devolve (tabela, separador): separador None = texto livre (cada linha é lida pelo formato dos pedaços)."""
+    import csv
+    import io
+    import zipfile
+    if conteudo_b64:
+        n = (nome or "").lower()
+        if n.endswith(".xls"):
+            raise ValueError("Planilha .xls (Excel antigo): abra no Excel e salve como .xlsx (ou CSV) e importe de novo.")
+        if n.endswith((".xlsx", ".xlsm")):
+            import openpyxl
+            try:
+                wb = openpyxl.load_workbook(io.BytesIO(base64.b64decode(conteudo_b64)), read_only=True, data_only=True)
+            except (zipfile.BadZipFile, KeyError, OSError, ValueError):
+                raise ValueError("Não consegui abrir esta planilha (o arquivo .xlsx está corrompido ou não é do Excel). "
+                                 "Abra no Excel, salve de novo como .xlsx e importe outra vez.")
+            ws = wb["Notas"] if "Notas" in wb.sheetnames else wb.worksheets[0]
+            tab = []
+            for r in ws.iter_rows():
+                tab.append([_cel_xlsx(c) for c in r])
+            return tab, "xlsx"
+        if not n.endswith((".csv", ".txt", ".tsv")) and n:
+            raise ValueError("Formato não reconhecido: use .xlsx, .csv ou .txt (ou cole a lista na caixa de texto).")
+        bruto = base64.b64decode(conteudo_b64)
+        try:
+            texto = bruto.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            texto = bruto.decode("cp1252", errors="replace")  # CSV do Excel em português (ANSI)
+    linhas = [l for l in texto.replace("\r", "").split("\n") if l.strip()]
+    if not linhas:
+        return [], None
+    amostra = "\n".join(linhas[:30])
+    if sum("\t" in l for l in linhas[:30]) >= max(1, len(linhas[:30]) * 0.6):
+        return list(csv.reader(io.StringIO("\n".join(linhas)), delimiter="\t")), "\t"
+    if amostra.count(";") >= len(linhas[:30]):
+        return list(csv.reader(io.StringIO("\n".join(linhas)), delimiter=";")), ";"
+    if amostra.count("|") >= len(linhas[:30]):
+        return [re.split(r"\s*\|\s*", l.strip().strip("|")) for l in linhas], "|"
+    if sum(1 for l in linhas[:30] if re.search(r"\S\s{2,}\S", l)) >= max(1, len(linhas[:30]) * 0.6):
+        return [re.split(r"\s{2,}", l.strip()) for l in linhas], "  "
+    return [[l.strip()] for l in linhas], None  # 1 espaço, vírgula ou texto livre
+
+
+def _cel_xlsx(c):
+    v = c.value
+    if isinstance(v, (int, float)) and not isinstance(v, bool) and "%" in str(c.number_format or ""):
+        return (f"{v * 100:.4f}".rstrip("0").rstrip(".") + "%").replace(".", ",")  # célula de porcentagem: 0,06 = 6%
+    return _cel(v)
+
+
+def _valor_lote(t):
+    """Valor em reais de um texto. '1.500' → 1500; '1,500.00' → 1500; '1.500,00' → 1500; 'R$ 1500' → 1500.
+    Devolve (valor, aviso). valor 0 = não é valor."""
+    s = re.sub(r"(?i)^\s*r\$\s*|\s*reais\s*$", "", str(t or "")).replace(" ", "").replace("\u00a0", "")
+    if not s or not re.fullmatch(r"\d[\d.,]*", s):
+        return 0.0, ""
+    aviso = ""
+    if "," in s and "." in s:
+        dec = "," if s.rfind(",") > s.rfind(".") else "."
+        s = s.replace("." if dec == "," else ",", "").replace(dec, ".")
+    elif "," in s:
+        if re.fullmatch(r"\d{1,3}(,\d{3})+", s):
+            aviso = f"valor {t} entendido como {_valor_br(float(s.replace(',', '')))}: confira"
+            s = s.replace(",", "")
+        else:
+            s = s.replace(",", ".")
+    elif "." in s and re.fullmatch(r"\d{1,3}(\.\d{3})+", s):
+        s = s.replace(".", "")  # 1.500 = mil e quinhentos
+    try:
+        v = float(s)
+    except ValueError:
+        return 0.0, ""
+    return round(v, 2), aviso
+
+
+def _aliq_lote(t):
+    """Alíquota do Simples: '6' / '6%' / '6,5' / '0,06' (célula de porcentagem) → '6,00'. '' se não der.
+    Mesma regra de aliquota_sn_entender (ficha, padrão e pergunta do mês)."""
+    s = str(t or "").strip()
+    if not s:
+        return ""
+    pct = "%" in s
+    s = s.replace("%", "").replace(" ", "").replace(",", ".")
+    try:
+        v = float(s)
+    except ValueError:
+        return ""
+    if 0 < v < 1 and not pct:
+        v *= 100  # 0,06 veio de uma célula em porcentagem
+    if not 0 < v <= 33:
+        return ""
+    return f"{v:.2f}".replace(".", ",")
+
+
+# último subitem de cada item da lista da LC 116/2003 (para recusar códigos que não existem, ex.: 14.99)
+LC116_MAX = {"01": 9, "02": 1, "03": 5, "04": 23, "05": 9, "06": 6, "07": 22, "08": 2, "09": 3, "10": 10, "11": 5, "12": 17,
+             "13": 5, "14": 14, "15": 18, "16": 2, "17": 25, "18": 1, "19": 1, "20": 3, "21": 1, "22": 1, "23": 1, "24": 1,
+             "25": 5, "26": 1, "27": 1, "28": 1, "29": 1, "30": 1, "31": 1, "32": 1, "33": 1, "34": 1, "35": 1, "36": 1,
+             "37": 1, "38": 1, "39": 1, "40": 1}
+
+
+def item_existe(d):
+    d = so_digitos(d)
+    return len(d) >= 4 and d[:2] in LC116_MAX and 1 <= int(d[2:4]) <= LC116_MAX[d[:2]]
+
+
+def _cod_lote(t, e=None):
+    """Código do serviço: '14.01.01', '140101', '14.01', '1401', '7.02' → 6 dígitos. 4 dígitos (o item) = o
+    desdobramento que a empresa mais usa desse item, ou '01'."""
+    s = str(t or "").strip()
+    if not s:
+        return ""
+    if re.search(r"[.\-\s]", s):
+        partes = [p for p in re.split(r"[.\-\s]+", s) if p]
+        if not all(p.isdigit() and len(p) <= 2 for p in partes):
+            return ""
+        d = "".join(p.zfill(2) for p in partes)
+    else:
+        d = s if s.isdigit() else ""
+        if len(d) in (3, 5):
+            d = d.zfill(len(d) + 1)
+    if len(d) == 4 and e:
+        for x in _servicos_empresa(e):
+            if so_digitos(x["codigo"]).startswith(d):
+                return so_digitos(x["codigo"])
+    if len(d) == 4:
+        d += "01"
+    if len(d) != 6:
+        return ""
+    if e and d in modelo_empresa(e["cnpj"])["codigos"]:
+        return d  # já emitido pela empresa
+    return d if item_existe(d) else ""
+
+
+RE_EMAIL = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[A-Za-z]{2,}$")
+RE_CEP_CEL = re.compile(r"(?i)^(?:cep\s*:?\s*)?(\d{2}\.?\d{3}-?\d{3})$")
+RE_NUM_CEL = re.compile(r"(?i)^(?:n[º°o]\.?|n\.|num\.?|n[uú]mero)\s*:?\s*(\d+[A-Za-z]?)$")
+RE_DINHEIRO = re.compile(r"(?i)^(r\$\s*\S+|\d{1,3}(\.\d{3})*,\d{1,2}|\d+,\d{1,2}|\d{1,3}(,\d{3})+\.\d{2})$")
+
+
+def cep_valido(c):
+    d = so_digitos(c)
+    return len(d) == 8 and len(set(d)) > 1 and d[:5] != "00000"
+
+
+def _doc_de(t, curto=True):
+    """CPF/CNPJ válido (com os zeros da esquerda repostos). curto=False: não aceita número sem pontuação com menos de
+    11 dígitos (na lista sem cabeçalho um número qualquer não pode virar CPF)."""
+    s = str(t or "").strip()
+    d = so_digitos(s)
+    if not d or len(d) > 14 or re.search(r"[A-Za-z@]", s):
+        return ""
+    if not curto and len(d) < 11 and not re.search(r"[./-]", s):
+        return ""
+    if len(d) == 14 and cnpj_valido(d):
+        return d
+    if 8 <= len(d) <= 11 and cpf_valido(d.zfill(11)):
+        return d.zfill(11)
+    if 12 <= len(d) <= 14 and cnpj_valido(d.zfill(14)):
+        return d.zfill(14)
+    return ""
+
+
+def _tipo_cel(v):
+    v = str(v or "").strip()
+    if not v:
+        return ""
+    if "@" in v:
+        return "email"
+    if RE_CEP_CEL.match(v) and (v.lower().startswith("cep") or "-" in v):
+        return "cep"
+    if RE_NUM_CEL.match(v):
+        return "numero"
+    if _doc_de(v, curto=False):
+        return "doc"
+    if re.fullmatch(r"\d{1,2}\.\d{2}(\.\d{2})?", v) and not RE_DINHEIRO.match(v):
+        return "servico"
+    if re.fullmatch(r"\d{2}/\d{2}/\d{4}", v):
+        return "data"
+    if RE_DINHEIRO.match(v):
+        return "dinheiro"
+    if re.fullmatch(r"\d+([.,]\d+)?", v):
+        return "inteiro"
+    if re.search(r"[A-Za-zÀ-ú]{2}", v):
+        return "texto"
+    return "outro"
+
+
+def _perfil_colunas(tab):
+    """Lista sem cabeçalho: descobre o papel de cada coluna olhando TODAS as linhas (não só a primeira)."""
+    from collections import Counter
+    ncol = max((len(l) for l in tab), default=0)
+    cont = []
+    for j in range(ncol):
+        c = Counter(_tipo_cel(l[j]) for l in tab if j < len(l))
+        c.pop("", None)
+        cont.append(c)
+    mapa, usadas = {}, set()
+
+    def melhor(tipo, minimo=1):
+        cands = [(c[tipo], j) for j, c in enumerate(cont) if j not in usadas and c[tipo] >= minimo]
+        return max(cands)[1] if cands else None
+    for papel, tipo in (("tomador", "doc"), ("email", "email"), ("cep", "cep"), ("numero", "numero"), ("servico", "servico"),
+                        ("competencia", "data")):
+        j = melhor(tipo)
+        if j is not None:
+            mapa[papel] = j
+            usadas.add(j)
+    if "tomador" in mapa:  # CNPJ e CPF em colunas separadas: todas as colunas de documento contam
+        docs = [mapa["tomador"]] + [j for j, c in enumerate(cont) if j not in usadas and c["doc"] and
+                                    c["doc"] >= sum(c.values()) * 0.6]
+        mapa["_docs"] = docs
+        usadas.update(docs)
+    candidatos = []
+    j = melhor("dinheiro")
+    if j is not None:
+        mapa["valor"] = j
+        usadas.add(j)
+    else:  # só números inteiros: pode ser o valor ou um código do cliente
+        candidatos = [j for j, c in enumerate(cont) if j not in usadas and c["inteiro"] and c["inteiro"] >= sum(c.values()) * 0.6]
+    if "cep" in mapa and "numero" not in mapa:  # número do endereço sem "nº": coluna de inteiros curtos que anda junto com o CEP
+        jc = mapa["cep"]
+        com_cep = [l for l in tab if jc < len(l) and _tipo_cel(l[jc]) == "cep"]
+        sem_cep = [l for l in tab if not (jc < len(l) and str(l[jc]).strip())]
+        achados = []
+        for j in range(ncol):
+            if j in usadas or j == mapa.get("valor") or not com_cep:
+                continue
+            vs = [str(l[j]).strip() for l in com_cep if j < len(l)]
+            curtos = sum(bool(re.fullmatch(r"\d{1,5}[A-Za-z]?", v)) for v in vs)
+            fora = sum(1 for l in sem_cep if j < len(l) and str(l[j]).strip())
+            if curtos >= len(com_cep) * 0.8 and fora <= len(sem_cep) * 0.2:
+                achados.append((abs(j - jc), j))
+        if achados:
+            j = min(achados)[1]
+            mapa["numero"] = j
+            usadas.add(j)
+            candidatos = [c for c in candidatos if c != j]
+            if len(candidatos) == 1 and "valor" not in mapa:
+                mapa["valor"], candidatos = candidatos[0], []
+    j = melhor("texto")
+    if j is not None:
+        mapa["nome"] = j
+    return mapa, candidatos
+
+
+RE_MILHAR_ESP = r"\d{1,3}(?: \d{3})+,\d{2}"  # "1 500,00": milhar separado por espaço
+
+
+def _docs_com_espaco(ln):
+    """CPF/CNPJ escrito com espaços no lugar dos pontos ("111 444 777 35", "11 222 333 0001 81") → com pontos."""
+    ln = re.sub(r"(?<![\d,])(\d{2}) (\d{3}) (\d{3}) ?/? ?(\d{4}) ?-? ?(\d{2})(?![\d,])", r"\1.\2.\3/\4-\5", ln)
+    return re.sub(r"(?<![\d,])(\d{3}) (\d{3}) (\d{3}) ?-? ?(\d{2})(?![\d,])", r"\1.\2.\3-\4", ln)
+
+
+def _linha_livre(t):
+    """Texto livre (separado por 1 espaço, vírgula ou frase): acha cada dado pelo formato."""
+    f, s = {}, " " + _docs_com_espaco(str(t).replace("\u00a0", " ")) + " "
+    m = re.search(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", s)
+    if m:
+        f["email"], s = m.group(0), s.replace(m.group(0), " ")
+    m = re.search(r"(?i)\bcep\s*:?\s*(\d{2}\.?\d{3}-?\d{3})\b", s) or re.search(r"\b(\d{5}-\d{3})\b", s)
+    if m:
+        f["cep"], s = m.group(1), s.replace(m.group(0), " ")
+    m = re.search(r"(?i)(?:\bn[º°o]\.?|\bnum\.?|\bn[uú]mero)\s*:?\s*(\d+[A-Za-z]?)\b", s)
+    if m:
+        f["numero"], s = m.group(1), s.replace(m.group(0), " ")
+    achados = [m.group(0) for m in re.finditer(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2}|(?<![\d.,])\d{1,2}(?:\.\d{3}){2}(?:/\d{4})?-\d{2}(?!\d|,\d{1,2}(?![\d.]))|(?<![\d.,])\d{11}(?:\d{3})?(?![\d.,])", s)
+               if _doc_de(m.group(0))]
+    if achados:
+        f["tomador"], s = achados[0], re.sub(re.escape(achados[0]) + r",?", " ", s, count=1)  # "<doc>,250": a vírgula é separador
+        if len({_doc_de(x) for x in achados}) > 1:
+            f["_varios"] = True  # duas notas na mesma linha
+    else:  # parece documento, mas não é válido: fica como "inválido" (e não "sem tomador")
+        m = next((m for m in re.finditer(r"(?<![\d,])\d[\d./-]{9,20}\d(?!\d|,\d{1,2}(?![\d.]))", s)
+                  if (11 if not re.search(r"[./-]", m.group(0)) else 10) <= len(so_digitos(m.group(0))) <= 14 and re.search(r"[./-]|^\d+$", m.group(0).strip())), None)
+        if m:
+            f["tomador"], s = m.group(0).strip(), s.replace(m.group(0), " ", 1)
+    m = re.search(r"\b\d{2}/\d{2}/\d{4}\b", s)
+    if m:
+        f["competencia"], s = m.group(0), s.replace(m.group(0), " ")
+    m = re.search(r"(?i)(?:servi[cç]o|c[oó]d(?:igo)?|item)\s*:?\s*(\d{1,2}\.\d{2}(?:\.\d{2})?|\d{4}(?:\d{2})?)\b", s) or \
+        re.search(r"(?<![\d,])(\d{2}\.\d{2}\.\d{2})(?![\d,])", s)
+    if m:
+        f["servico"], s = m.group(1), s.replace(m.group(0), " ")
+    m = (re.search(r"(?i)r\$\s*(" + RE_MILHAR_ESP + r"|\d[\d.,]*\d|\d)", s)
+         or re.search(r"(?<![\d.,/-])(" + RE_MILHAR_ESP + r")(?![\d])", s)
+         or re.search(r"(?<![\d./])(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![\d])", s)
+         or re.search(r"(?i)valor\s*:?\s*(\d[\d.,]*)", s)
+         or re.search(r"(?<![\d./,-])(\d+[.,]\d)(?![\d.,/-])", s))  # "2300,4" / "99.9" (Excel tira o zero do fim)
+    if not m and f.get("tomador"):  # "<CNPJ> 550": número solto depois do documento
+        soltos = list(re.finditer(r"(?<![\d.,/-])(\d{1,7}(?:\.\d{3})*)(?![\d.,/-])", s))
+        m = soltos[-1] if soltos else None
+    if m:
+        f["valor"], s = m.group(1), s.replace(m.group(0), " ")
+    nome = re.sub(r"[,;|]+", " ", s)
+    nome = " ".join(w for w in nome.split() if re.search(r"[A-Za-zÀ-ú]{2}", w) and w.lower() not in ("cep", "valor", "r$", "nº"))
+    if nome:
+        f["nome"] = nome
+    return f
+
+
+SEM_DOC_LOTE = "sem CPF/CNPJ do tomador (pode emitir sem identificar o tomador)"
+RE_TOTAL = re.compile(r"(?i)^\s*(sub)?total(\s+geral)?\b")
+
+
+def _chave_dup(doc, valor):
+    return (so_digitos(doc), _valor_br(valor) if valor else "")
+
+
+RE_DOC_TXT = re.compile(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2}|(?<![\d.,/-])\d{14}(?![\d.,/-])|(?<![\d.,/-])\d{11}(?![\d.,/-])")
+RE_DIN_TXT = re.compile(r"(?i)r\$\s*(?:" + RE_MILHAR_ESP + r"|\d[\d.,]*)|(?<![\d.,/-])" + RE_MILHAR_ESP + r"(?![\d])|(?<![\d./])(?:\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2}|\d+\.\d{2})(?![\d])")
+
+
+def _separar_notas(texto):
+    """Texto livre com várias notas na MESMA linha ("Fulano 111.444.777-35 250,00 Ciclano 11.222.333/0001-81 1.500,00"):
+    quebra uma nota por linha, cortando depois do valor de cada uma (ou num separador). Linhas de tabela (Tab/;) não mexe."""
+    saida, quebras = [], 0
+    for ln in str(texto or "").splitlines() or [""]:
+        ln = _docs_com_espaco(ln.replace("\u00a0", " "))  # CPF/CNPJ escrito com espaços no lugar dos pontos
+        docs = [m for m in RE_DOC_TXT.finditer(ln) if _doc_de(m.group(0))]
+        n_din = len(RE_DIN_TXT.findall(ln))
+        tabela = "\t" in ln or ln.count(";") >= 2
+        if len(docs) < 2 or (tabela and not (len(docs) >= 3 or n_din >= 2)):
+            saida.append(ln)
+            continue
+        cortes = []
+        din0 = RE_DIN_TXT.search(ln)
+        if din0 and din0.start() < docs[0].start():  # ordem "valor … documento": corta logo depois de cada documento
+            for a in docs[:-1]:
+                cortes.append(a.end())
+            docs = []
+        for a, b in zip(docs, docs[1:]):
+            ini, fim = a.end(), b.start()
+            gap = ln[ini:fim]
+            din = list(RE_DIN_TXT.finditer(gap)) or list(re.finditer(r"(?<![\d.,])\d+(?:[.,]\d+)?(?![\d.,])", gap))[:1]
+            base = din[-1].end() if din else 0
+            while din:  # o que costuma vir DEPOIS do valor fica com a mesma nota: e-mail, CEP, nº, complemento
+                em = re.match(r"(?i)\s*[,;]?\s*(?:[\w.+-]+@[\w-]+(?:\.[\w-]+)+|cep\s*:?\s*\d{2}\.?\d{3}-?\d{3}|\d{5}-\d{3}|"
+                              r"(?:n[º°o]\.?|n[uú]mero)\s*:?\s*\d+[a-z]?\b|(?:ap|apto|casa|bloco|sala)\.?\s*\d+\w*)", gap[base:])
+                if not em:
+                    break
+                base += em.end()
+            sepm = re.search(r"[;|]|\s[-–]\s|,\s|\s/\s|\.\s", gap[base:])
+            cut = ini + base + (sepm.end() if sepm else 0) if (din or sepm) else fim
+            if not din and sepm:  # sem valor no meio: corta no último separador antes do próximo documento
+                ult = list(re.finditer(r"[;|]|\s[-–]\s|,\s|\s/\s", gap))
+                cut = ini + ult[-1].end() if ult else fim
+            cortes.append(cut)
+        partes, ant = [], 0
+        for c in cortes:
+            partes.append(ln[ant:c].strip(" ,;|-–/"))
+            ant = c
+        partes.append(ln[ant:].strip(" ,;|-–/"))
+        partes = [x for x in partes if x]
+        quebras += len(partes) - 1
+        saida.extend(partes)
+    # nota quebrada em duas linhas: uma linha só com o documento e a seguinte só com o valor → junta
+    juntas, i = [], 0
+    while i < len(saida):
+        a = saida[i]
+        if i + 1 < len(saida) and "\t" not in a and ";" not in a:
+            b = saida[i + 1]
+            da = [m for m in RE_DOC_TXT.finditer(a) if _doc_de(m.group(0))]
+            db = [m for m in RE_DOC_TXT.finditer(b) if _doc_de(m.group(0))]
+            if len(da) == 1 and not RE_DIN_TXT.search(a) and not db and RE_DIN_TXT.search(b) and "\t" not in b:
+                juntas.append(a + " " + b)
+                i += 2
+                continue
+        juntas.append(a)
+        i += 1
+    return "\n".join(juntas), quebras
+
+
+def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=None, separar=True):
+    """Lê a planilha ou o texto e devolve a lista para conferir, com as sugestões (nada vai para a fila ainda)."""
+    e = empresa(cnpj)
+    quebras = 0
+    if texto and not conteudo_b64 and separar:
+        texto, quebras = _separar_notas(texto)
+    bruto, sep = _lote_tabela(nome, conteudo_b64, texto)
+    numeros = [i + 1 for i, l in enumerate(bruto) if any(str(x).strip() for x in l)]  # nº da linha na planilha
+    tab = [bruto[i - 1] for i in numeros]
+    if not tab:
+        raise ValueError("Não achei nenhuma linha. Cole a lista (CPF/CNPJ, valor, e-mail…) ou escolha a planilha.")
+    cab_i, mapa, ignoradas = None, {}, []
+    for i, l in enumerate(tab[:15] if sep else []):  # o cabeçalho é a linha com a coluna do CPF/CNPJ e a do valor
+        norm = [_norm_cab(c) for c in l]
+        m = {}
+        for k, sins in LOTE_SINONIMOS.items():
+            for j, c in enumerate(norm):
+                if not c or j in m.values() and k != "tomador":
+                    continue
+                if k == "servico" and c in ("codigo", "cod"):
+                    continue  # "CÓDIGO" de cliente não é código de serviço
+                if c in sins or any(c.startswith(x) for x in sins if len(x) > 4):
+                    if k == "tomador":
+                        m.setdefault("_docs", []).append(j)
+                        m.setdefault(k, j)
+                    elif k not in m:
+                        m[k] = j
+        if m.get("tomador") is not None and m.get("valor") is not None:
+            cab_i, mapa = i, m
+            break
+        if cab_i is None and m.get("valor") is not None and len([k for k in m if not k.startswith("_")]) >= 2 and not any(_doc_de(c) for c in l):
+            cab_i, mapa = i, m  # cabeçalho sem coluna de CPF/CNPJ: guarda, mas continua procurando um completo
+    forcado = None
+    if colunas and sep:  # a pessoa disse o que é cada coluna (tela: "Não, ajustar as colunas")
+        forcado = {}
+        for j, papel in ((int(k), v) for k, v in dict(colunas).items() if str(k).isdigit()):
+            if papel == "tomador":
+                forcado.setdefault("_docs", []).append(j)
+                forcado.setdefault("tomador", j)
+            elif papel in dict(LOTE_COLUNAS) and papel not in forcado:
+                forcado[papel] = j
+        if "valor" not in forcado:
+            raise ValueError("Diga qual coluna é o Valor.")
+        if cab_i is None and tab and not any(_doc_de(c) or _valor_lote(c)[0] for c in tab[0]):
+            cab_i = 0  # a 1ª linha é título (não tem documento nem valor)
+        mapa = forcado
+    if cab_i is not None:
+        usados = set(v for k, v in mapa.items() if not k.startswith("_")) | set(mapa.get("_docs", []))
+        ignoradas = [str(c).strip() for j, c in enumerate(tab[cab_i]) if str(c).strip() and j not in usados]
+    corpo = tab[cab_i + 1:] if cab_i is not None else tab
+    inicio = (cab_i + 1) if cab_i is not None else 0
+    if cab_i is not None and not forcado:  # cabeçalho com nomes diferentes: completa pelo formato das linhas
+        pf_, _ = _perfil_colunas(corpo)
+        ocupadas = set(v for k, v in mapa.items() if not k.startswith("_")) | set(mapa.get("_docs", []))
+        for k in ("tomador", "email", "cep", "valor"):
+            j = pf_.get(k)
+            if mapa.get(k) is None and j is not None and j not in ocupadas:
+                mapa[k] = j
+                ocupadas.add(j)
+                if k == "tomador":
+                    mapa["_docs"] = pf_.get("_docs") or [j]
+
+    titulo = None
+    if cab_i is None and sep and not forcado and len(corpo) > 1 and all(_tipo_cel(c) in ("", "texto", "outro", "inteiro") for c in corpo[0]) and any(_tipo_cel(c) in ("texto", "outro") for c in corpo[0]) \
+            and any(_doc_de(c) for l in corpo[1:6] for c in l):
+        # um inteiro na coluna de VALOR das outras linhas é valor ("Fulano;;500" é nota sem documento, não título)
+        pf_t, _ = _perfil_colunas(corpo[1:])
+        jv = pf_t.get("valor")
+        def _col_num(j):  # coluna de números nas outras linhas (valores sem centavos, código do cliente…)
+            v = [_tipo_cel(l[j]) for l in corpo[1:8] if j < len(l) and str(l[j]).strip()]
+            return bool(v) and sum(t in ("inteiro", "dinheiro") for t in v) * 2 > len(v)
+        if jv is None:  # só inteiros: o valor costuma ser a coluna de números mais à direita
+            nums = [j for j in range(len(corpo[0])) if _col_num(j)]
+            jv = nums[-1] if nums else None
+        if not (jv is not None and jv < len(corpo[0]) and _tipo_cel(corpo[0][jv]) == "inteiro"):
+            titulo, corpo, inicio = corpo[0], corpo[1:], 1  # 1ª linha só com títulos que não reconheci: não é nota
+    if len(corpo) > 300:
+        raise ValueError("No máximo 300 notas por vez.")
+    perfil, cands_valor, livre = {}, [], False
+    if cab_i is None and forcado:
+        perfil = forcado
+    elif cab_i is None:
+        if sep:
+            perfil, cands_valor = _perfil_colunas(corpo)
+            if col_valor is not None and str(col_valor).isdigit():
+                perfil["valor"] = int(col_valor)
+                cands_valor = []
+            elif "valor" not in perfil and len(cands_valor) == 1:
+                perfil["valor"] = cands_valor[0]
+                cands_valor = []
+            elif "valor" not in perfil and cands_valor:  # mais de uma coluna de números: pega a de maior valor e pergunta
+                med = lambda j: sorted(_valor_lote(l[j])[0] for l in corpo if j < len(l))[len(corpo) // 2] if corpo else 0
+                perfil["valor"] = max(cands_valor, key=med)
+            if "tomador" not in perfil and "valor" not in perfil:
+                livre = True
+        else:
+            livre = True
+    servs = _servicos_empresa(e)
+    principal = servs[0]["codigo"] if servs else ""
+    _casar_cache = {}
+    al_mes = (modelo_empresa(e["cnpj"]).get("aliquota_sn") or {}).get("valor", "")
+    simples = regime_de(e) == "Simples Nacional"
+    na_fila = {}
+    for x in fila_ler(cnpj):
+        if x["status"] in ("pronta", "rascunho", "emitindo", "testada") or (x["status"] == "emitida" and str(x.get("criada") or "")[:10] == time.strftime("%d/%m/%Y")):
+            na_fila.setdefault(_chave_dup(x["ficha"].get("tomador"), x["ficha"].get("valor")), x["status"])
+    linhas, puladas = [], 0
+    for k_l, l in enumerate(corpo):
+        n = numeros[inicio + k_l]
+        cel = [str(x).strip() for x in l]
+        if any(RE_TOTAL.match(c) for c in cel):
+            puladas += 1
+            continue  # linha de TOTAL da planilha
+        if cab_i is not None or forcado or (perfil and not livre):
+            m_ = mapa if cab_i is not None else perfil
+            pega = lambda k: (cel[m_[k]] if m_.get(k) is not None and m_[k] < len(cel) else "")
+            f = {k: pega(k) for k, _ in LOTE_COLUNAS}
+            docs = [cel[j] for j in (m_.get("_docs") or ([m_["tomador"]] if m_.get("tomador") is not None else [])) if j < len(cel) and cel[j]]
+            validos = [d for d in docs if _doc_de(d)]
+            cnpjs = [d for d in validos if len(_doc_de(d)) == 14]
+            f["tomador"] = (cnpjs or validos or docs or [""])[0]
+            if cnpjs and len(validos) > len(cnpjs):
+                f["_aviso_doc"] = "a linha tem CNPJ e CPF: usei o CNPJ (confira)"
+            if not livre:
+                for c in cel:  # "CEP 79000-000" e "nº 15" em qualquer coluna
+                    if not f["cep"] and RE_CEP_CEL.match(c) and c.lower().startswith("cep"):
+                        f["cep"] = RE_CEP_CEL.match(c).group(1)
+                    if not f["numero"] and RE_NUM_CEL.match(c):
+                        f["numero"] = RE_NUM_CEL.match(c).group(1)
+        elif livre:
+            f = {k: "" for k, _ in LOTE_COLUNAS}
+            f.update(_linha_livre(" ".join(cel)))
+            m_sem = RE_SEM_TOMADOR.search(_sem_acento(" ".join(cel)).lower())
+            if m_sem and not _doc_de(f.get("tomador")):  # "não identificado 150,00" / "consumidor final - 80,00"
+                f["tomador"] = "nao identificado"
+                if _sem_acento(f.get("nome") or "").lower().strip() in (m_sem.group(0).strip(), ""):
+                    f["nome"] = ""
+        else:
+            f = {k: (cel[perfil[k]] if perfil.get(k) is not None and perfil[k] < len(cel) else "") for k, _ in LOTE_COLUNAS}
+            for c in cel:  # "CEP 79000-000" e "nº 15" em qualquer coluna
+                if not f["cep"] and RE_CEP_CEL.match(c) and c.lower().startswith("cep"):
+                    f["cep"] = RE_CEP_CEL.match(c).group(1)
+                if not f["numero"] and RE_NUM_CEL.match(c):
+                    f["numero"] = RE_NUM_CEL.match(c).group(1)
+        f = {k: str(v or "").strip() for k, v in f.items()}
+        if not livre and cel:  # colunas trocadas nesta linha (ou linha com menos colunas): procura pelo formato na própria linha
+            if _doc_de(f["valor"]) and _doc_de(f["valor"]) == _doc_de(f["tomador"]):
+                f["valor"] = ""  # o documento estava na coluna do valor
+            doc_ok = bool(_doc_de(f["tomador"]))
+            v_ok = bool(_valor_lote(f["valor"])[0]) and not _doc_de(f["valor"])
+            if not (doc_ok and v_ok):
+                lv = _linha_livre("   ".join(c for c in cel if c))
+                if not doc_ok and _doc_de(lv.get("tomador")) and not lv.get("_varios"):
+                    f["tomador"] = lv["tomador"]
+                    f["_aviso_doc"] = "achei o CPF/CNPJ fora da coluna dele nesta linha (confira)"
+                if not v_ok and lv.get("valor") and _valor_lote(lv["valor"])[0]:
+                    f["valor"] = lv["valor"]
+                    if not f.get("_aviso_doc"):
+                        f["_aviso_doc"] = "achei o valor fora da coluna dele nesta linha (confira)"
+                for k in ("cep", "numero", "email"):
+                    if not f.get(k) and lv.get(k):
+                        f[k] = lv[k]
+        if not livre and not _doc_de(f["tomador"]):  # Tab sem cabeçalho: "Não Identificado" numa coluna qualquer
+            for c in cel:
+                if re.fullmatch(r"\s*(nao identificado|sem tomador|sem identificacao|consumidor final)\s*\.?\s*", _sem_acento(c).lower()):
+                    f["tomador"] = "nao identificado"
+                    if _sem_acento(f.get("nome") or "").lower().strip(" .") == _sem_acento(c).lower().strip(" ."):
+                        f["nome"] = ""
+                    break
+        if RE_CEP_CEL.match(f["cep"]):
+            f["cep"] = RE_CEP_CEL.match(f["cep"]).group(1)
+        if RE_NUM_CEL.match(f["numero"]):
+            f["numero"] = RE_NUM_CEL.match(f["numero"]).group(1)
+        if not (f["tomador"] or f["valor"]):
+            puladas += 1
+            continue
+        tem_col_doc = (cab_i is not None and mapa.get("tomador") is not None) or perfil.get("tomador") is not None or livre
+        if not f["tomador"] and not f["nome"] and not f["email"] and tem_col_doc:
+            puladas += 1
+            continue  # linha só com o valor (total da planilha)
+        doc = _doc_de(f["tomador"])
+        pf = len(doc) == 11
+        prob, sug, avisos = [], [], []
+        nao_id = bool(re.fullmatch(r"\s*(nao identificado|sem tomador|sem identificacao|consumidor final)\s*", _sem_acento(f["tomador"] or "").lower()))
+        sem_doc = not doc and (not f["tomador"] or nao_id)
+        if sem_doc and not nao_id:
+            prob.append(SEM_DOC_LOTE)
+        elif not doc and not nao_id:
+            prob.append("CPF/CNPJ inválido (confira os dígitos)")
+        v, av = _valor_lote(f["valor"])
+        if av:
+            avisos.append(av)
+        elif v and re.search(r"\d[ \u00a0]\d{3}", f["valor"]):
+            avisos.append(f"valor {f['valor']} entendido como {_valor_br(v)}: confira")
+        if not v or v <= 0:
+            prob.append("valor faltando ou inválido")
+        if f.get("_varios"):
+            prob.append("a linha tem mais de um CPF/CNPJ: deixe uma nota por linha")
+        if f.get("_aviso_doc"):
+            avisos.append(f["_aviso_doc"])
+        cod = _cod_lote(f["servico"], e)
+        if f["servico"] and not cod:
+            prob.append("código do serviço inválido (não existe na lista da LC 116)")
+        elif not cod and principal:
+            cod = so_digitos(principal)
+            sug.append("servico")
+        elif not cod:
+            prob.append("falta o código do serviço")
+        nbs_l, comp_l = str(f.get("nbs") or "").strip(), str(f.get("complementar") or "").strip()
+        if cod:
+            cs = _casar_cache.get(cod) or _casar_cache.setdefault(cod, casar_servico(e, cod, str(f.get("municipio") or "").strip()))
+            if nbs_l:
+                nb = so_digitos(nbs_l)
+                if len(nb) != 9 or re.search(r"[^\d.\s-]", nbs_l):
+                    prob.append(f"NBS inválido: {nbs_l[:20]} (são 9 números)")
+                elif nbs_no_portal(nb) is False:
+                    prob.append(f"NBS {nbs_fmt(nb)} não existe na lista do portal")
+                else:
+                    nbs_l = nb
+                    if nbs_combina(cod, nb) is False:
+                        avisos.append(f"⚠ NBS {nbs_fmt(nb)} NÃO combina com o serviço {_cod_fmt(cod)}"
+                                      + (f" (o indicado é {nbs_fmt(cs['nbs'])})" if cs["nbs"] else "") + ": confira, pode ter vindo de outro serviço")
+                    elif cs["nbs"] and cs.get("do_padrao") and nb != so_digitos(cs["nbs"]):
+                        avisos.append(f"NBS {nbs_fmt(nb)} diferente do padrão da empresa para {_cod_fmt(cod)} ({nbs_fmt(cs['nbs'])}): confira")
+            elif cs["nbs"]:
+                nbs_l = cs["nbs"]
+                sug.append("nbs")
+            if comp_l:
+                cp = so_digitos(comp_l.split(" - ")[0])
+                if not cp or re.search(r"[a-zA-Z]", comp_l.split(" - ")[0]):
+                    prob.append(f"complementar inválido: {comp_l[:20]} (use o número, ex.: 011)")
+                else:
+                    comp_l = cp[-3:].zfill(3)
+                    if cs["comp_lista"] and comp_l not in {x["cod"] for x in cs["comp_lista"]}:
+                        avisos.append(f"⚠ complementar {comp_l} não está na lista do portal para {_cod_fmt(cod)}: confira, pode ter vindo de outro serviço")
+                    elif cs["complementar"] and cs.get("do_padrao") and comp_l != cs["complementar"]:
+                        avisos.append(f"⚠ complementar {comp_l} diferente do padrão da empresa para {_cod_fmt(cod)} ({cs['complementar']}): confira, pode ter vindo de outro serviço")
+            elif cs["complementar"]:
+                comp_l = cs["complementar"]
+                sug.append("complementar")
+        if f["email"] and not RE_EMAIL.match(f["email"]):
+            prob.append("e-mail inválido")
+        if f["cep"] and not cep_valido(f["cep"]):
+            prob.append("CEP inválido")
+        # endereço do tomador é OPCIONAL (também para CPF, pedido do Felipe 22/12: o portal emite sem). Se vier o CEP,
+        # vai junto e precisa do número (o portal pede o número quando o endereço é informado).
+        if f["cep"] and cep_valido(f["cep"]) and not f["numero"]:
+            prob.append(CEP_SEM_NUMERO)
+        elif f["numero"] and not f["cep"]:
+            avisos.append("número sem CEP: o endereço não vai para a nota (ponha o CEP se quiser o endereço)")
+        al = _aliq_lote(f["aliquota_iss"])
+        if f["aliquota_iss"] and not al:
+            prob.append("alíquota do Simples inválida")
+        elif al and "%" not in f["aliquota_iss"] and 0 < (_num_br(f["aliquota_iss"]) or 0) < 1:
+            avisos.append(f"alíquota {f['aliquota_iss']} entendida como {al}% (número em decimal): confira")
+        elif al and al_mes and simples and _num_br(al) != _num_br(al_mes):
+            avisos.append(f"alíquota {al}% diferente da do mês ({al_mes}%)")
+        comp = f["competencia"]
+        m = re.match(r"^(\d{2})/(\d{2})/(\d{4})$", comp)
+        comp = f"{m[3]}-{m[2]}-{m[1]}" if m else (comp if re.match(r"^\d{4}-\d{2}-\d{2}$", comp) else time.strftime("%Y-%m-%d"))
+        if (doc or nao_id) and v and _chave_dup(doc, v) in na_fila and doc:
+            avisos.append(f"já está na fila ({na_fila[_chave_dup(doc, v)]}): mesmo CPF/CNPJ e valor")
+        elif nao_id and v and _chave_dup("", v) in na_fila:  # sem tomador: duas vendas iguais podem ser verdadeiras
+            avisos.append(f"{PARECE_REPETIDA} ({na_fila[_chave_dup('', v)]}): já tem nota sem tomador com este valor na fila. "
+                          "Se forem duas vendas de verdade, marque e ponha na fila")
+        linhas.append({"linha": n, "nome": f["nome"][:80], "tomador": doc_fmt(doc) if doc else ("não identificado" if nao_id else f["tomador"]),
+                       "tipo": "CPF" if pf else ("CNPJ" if doc else ("não identificado" if nao_id else ("sem CPF/CNPJ" if sem_doc else "?"))),
+                       "sem_doc": sem_doc, "sem_tomador": "sim" if nao_id else "", "faturamento": f["faturamento"],
+                       "valor": _valor_br(v) if v else f["valor"], "servico": _cod_fmt(cod) if cod else f["servico"],
+                       "aliquota_iss": al or f["aliquota_iss"] or (al_mes if simples else ""), "observacao": f["observacao"], "descricao": f["descricao"],
+                       "email": f["email"], "cep": f["cep"], "numero": f["numero"], "complemento": f["complemento"],
+                       "municipio": f.get("municipio", ""), "competencia": comp, "problemas": prob, "sugestoes": sug,
+                       "nbs": nbs_l, "complementar": comp_l,
+                       "avisos": avisos})
+    if not linhas:
+        raise ValueError("Não reconheci nenhuma nota. Cada linha precisa ter o CPF/CNPJ (ou o nome) e o valor, por exemplo: "
+                         "\"11.222.333/0001-81  1.500,00  financeiro@empresa.com\". Separe as colunas com Tab (copiando do "
+                         "Excel), ponto e vírgula ou dois espaços, ou importe a planilha da empresa.")
+    vistos = {}
+    for l in linhas:  # mesma pessoa e mesmo valor duas vezes na lista: avisa (pode ser de propósito, a pessoa decide)
+        k = (so_digitos(l["tomador"]), l["valor"])
+        if k[0] and k in vistos:
+            l["aviso"] = f"repetida: mesmo CPF/CNPJ e valor da linha {vistos[k]}"
+        vistos.setdefault(k, l["linha"])
+    por_nome, por_doc = {}, {}  # nome trocado com CPF/CNPJ dentro da própria lista
+    for l in linhas:
+        d, nm = so_digitos(l["tomador"]), _sem_acento(str(l.get("nome") or "")).lower().strip()
+        if not d or len(nm) < 3:
+            continue
+        a_ = por_nome.setdefault(nm, (d, l["linha"]))
+        if a_[0] != d:
+            l.setdefault("avisos", []).append(f"o nome {l['nome']} aparece com outro CPF/CNPJ na linha {a_[1]}: confira se não trocou")
+        b_ = por_doc.setdefault(d, (nm, l["linha"], l["nome"]))
+        if b_[0] != nm:
+            l.setdefault("avisos", []).append(f"este CPF/CNPJ aparece com outro nome ({b_[2]}) na linha {b_[1]}: confira se não trocou")
+    com_doc = sum(1 for l in linhas if not l["sem_doc"])
+    amostra = lambda j: [str(l[j]).strip() for l in corpo[:3] if j < len(l)]
+    usado = mapa if cab_i is not None else perfil
+    mapa_usado = {}
+    for k, v in usado.items():
+        if k == "_docs":
+            for j in v:
+                mapa_usado[str(j)] = "tomador"
+        elif not k.startswith("_") and isinstance(v, int):
+            mapa_usado.setdefault(str(v), k)
+    ncol = min(16, max((len(l) for l in tab[:30]), default=0)) if sep and not livre else 0
+    previa = {"cab": [str(c).strip()[:40] for c in tab[cab_i]][:ncol] if cab_i is not None else
+              ([str(c).strip()[:40] for c in titulo][:ncol] if titulo else None),
+              "linhas": [[str(c).strip()[:40] for c in l][:ncol] for l in corpo[:4]], "ncol": ncol}
+    pend_emp = lote_pendencias(e, linhas)
+    aviso_emp = e.pop("_aviso_lote", [])
+    return {"ok": True, "empresa": e.get("razao") or doc_fmt(e["cnpj"]), "linhas": linhas, "com_cabecalho": cab_i is not None,
+            "pendencia_empresa": pend_emp, "aviso_empresa": aviso_emp,
+            "texto_livre": livre, "colunas_achadas": sorted(k for k in (mapa or perfil) if not k.startswith("_")),
+            "colunas_ignoradas": ignoradas[:12], "puladas": puladas,
+            "separei": quebras,
+            "ignorei_1a": " | ".join(str(c).strip() for c in titulo if str(c).strip())[:120] if titulo else "",
+            "colunas_valor": [{"col": j, "exemplos": amostra(j)} for j in cands_valor] if cands_valor else [],
+            "col_valor": perfil.get("valor"), "servicos": servs[:12], "servico_principal": principal,
+            "aliquota_mes": al_mes if simples else "", "regime": regime_de(e) or "",
+            "sem_cpf_cnpj": sum(1 for l in linhas if l["sem_doc"] and not l["sem_tomador"]),
+            "maioria_com_doc": com_doc > len(linhas) / 2,
+            "coluna_tomador": mapa.get("tomador") is not None or "tomador" in perfil or livre,
+            "mapa_usado": mapa_usado, "previa": previa, "lc_max": LC116_MAX, "papeis": [[k, t.split(" (")[0].replace(" *", "")] for k, t in LOTE_COLUNAS]}
+
+
+def lote_descricoes(cnpj, codigo, competencia=""):
+    e = empresa(cnpj)
+    return {"ok": True, "pf": descricao_sugerida(e, codigo, True, competencia), "pj": descricao_sugerida(e, codigo, False, competencia)}
+
+
+def _juntar_texto(a, b):
+    a, b = str(a or "").strip(), str(b or "").strip()
+    if not a or not b:
+        return a or b
+    return a + ("" if a[-1] in ".!?;:" else ".") + " " + b
+
+
+IGNORAR_NA_PREVIA = ("Serviço fora do recomendado",)  # resolvido no aviso de responsabilidade, não é pendência
+
+
+def lote_pendencias(e, linhas):
+    """Conferência da lista com a MESMA validação da fila (sem gravar): cada linha ganha "na_fila" com o que a deixaria
+    como rascunho. O que se repete em todas as linhas (ex.: empresa sem alíquota do mês) vira pendência da empresa."""
+    if not linhas:
+        return []
+    cont, avs = {}, {}
+    for l in linhas[:300]:
+        if l.get("problemas"):
+            continue
+        try:
+            x = {**l, "servico": l.get("servico") or "", "ciente_fora": "sim"}
+            r = fila_salvar(e["cnpj"], {"ficha": _ficha_do_lote(e, x), "pronta": True}, simular=True)
+            err = [m for m in r["validacao"]["erros"] if not m.startswith(IGNORAR_NA_PREVIA)]
+            for m in r["validacao"].get("avisos") or []:
+                if "MEI" in m:
+                    avs[m] = avs.get(m, 0) + 1
+        except Exception as erro:
+            err = [f"não consegui conferir: {str(erro)[:120]}"]
+        l["na_fila"] = err
+        for m in err:
+            cont[m] = cont.get(m, 0) + 1
+    conferidas = sum(1 for l in linhas[:300] if "na_fila" in l)
+    comuns = [m for m, n in cont.items() if conferidas > 1 and n == conferidas or conferidas == 1 and n == 1 and
+              any(k in m for k in ("alíquota", "regime", "MEI", "IBS/CBS"))]
+    for l in linhas:
+        if "na_fila" in l:
+            l["na_fila"] = [m for m in l["na_fila"] if m not in comuns]
+    aliq = [m for m in comuns if "alíquota" in m]  # o validador fala da alíquota do Simples de dois jeitos: mostra um só
+    comuns = [m for m in comuns if "alíquota" not in m or m == aliq[0]]
+    if e.get("regime") == "MEI":  # MEI emite, mas a pessoa precisa saber já na conferência (não bloqueia)
+        total = sum(_valor_lote(l.get("valor"))[0] or 0 for l in linhas)
+        av = ["Empresa MEI: a nota não leva alíquota de ISS (o ISS do MEI é fixo no DAS)."]
+        if total > LIMITE_MEI_ANO / 12:
+            av.append(f"Esta lista soma R$ {_valor_br(total)}: alto para um MEI (limite de R$ 81 mil por ano). Confirme com o contador.")
+        av += [f"{m} ({n} nota{'s' if n > 1 else ''})" for m, n in avs.items() if "alto para um MEI" not in m]
+        e["_aviso_lote"] = av
+    return comuns
+
+
+PARECE_REPETIDA = "parece repetida"
+CEP_SEM_NUMERO = "com CEP, informe também o número do endereço (ou apague o CEP: o endereço é opcional)"
+RE_SEM_TOMADOR = re.compile(r"\b(nao identificado|sem tomador|sem identificacao|consumidor final)\b")
+
+
+def _ficha_do_lote(e, x):
+    """Linha da lista/planilha → ficha da fila (igual em lote_criar e na conferência da lista)."""
+    sem = str(x.get("sem_tomador") or "").lower() == "sim"
+    doc = "" if sem else _doc_de(x.get("tomador"))
+    pf = len(doc) == 11
+    cod = _cod_lote(x.get("servico"), e)
+    desc = (x.get("descricao") or "").strip() or descricao_sugerida(e, cod, pf, x.get("competencia"))
+    obs = str(x.get("observacao") or "").strip()
+    desc = _juntar_texto(desc, descricao_do_mes(obs, x.get("competencia")) if "{" in obs else obs)
+    if str(x.get("faturamento") or "").strip():
+        desc = _juntar_texto(desc, "Forma de faturamento: " + str(x["faturamento"]).strip()[:60] + ".")
+    v, _ = _valor_lote(x.get("valor"))
+    ficha = {"sem_tomador": "sim" if sem else "", "competencia": x.get("competencia") or time.strftime("%Y-%m-%d"),
+             "tomador": "" if sem else (doc or x.get("tomador", "")),
+             "email": "" if sem else x.get("email", ""), "servico": _cod_fmt(cod) if cod else "",
+             "valor": _valor_br(v) if v else x.get("valor", ""), "aliquota_iss": _aliq_lote(x.get("aliquota_iss")) or x.get("aliquota_iss", ""),
+             "descricao": texto_portal(desc), "cep": x.get("cep", ""), "numero": x.get("numero", ""), "complemento": x.get("complemento", ""),
+             # local da prestação: o da linha ou o da própria empresa (não herda o município da última nota do modelo)
+             "municipio_prestacao": str(x.get("municipio") or "").strip() or _local("", e),
+             "ciente_fora": x.get("ciente_fora", "")}
+    for k in ("nbs", "complementar"):
+        if str(x.get(k) or "").strip():
+            ficha[k] = str(x[k]).strip()
+    return ficha
+
+
+EMPRESA_SIN = ("empresa", "emitente", "prestador", "empresa emissora", "empresa que emite", "empresa emitente", "cnpj empresa",
+               "cnpj da empresa", "cnpj do prestador", "cnpj prestador", "cnpj emitente", "cnpj do emitente", "quem emite",
+               "razao social do prestador", "razao social emitente", "prestador do servico")
+
+
+def _nome_chave(t):
+    """Nome para comparar empresa: sem acento, maiúscula, espaço ou pontuação ("Exemplo Serviços Ltda." = "EXEMPLO SERVICOS LTDA")."""
+    return re.sub(r"[^a-z0-9]", "", _sem_acento(str(t or "")).lower())
+
+
+RE_DOC_CELULA = re.compile(r"(?<!\d)(?:\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}|\d{3}\.?\d{3}\.?\d{3}-?\d{2})(?!\d)")
+
+
+def empresa_da_celula(v):
+    """Célula da coluna Empresa → (cnpj, motivo da recusa, sugestões). Quem EMITE só é aceito sozinho por:
+    CNPJ (ou CPF) completo, válido e cadastrado; ou o nome IGUAL (razão social ou fantasia, sem diferença de acento,
+    maiúscula, espaço ou pontuação) de UMA empresa só. Pedaço de nome, nome parecido, matriz e filial com o mesmo
+    nome, ou CNPJ e nome que não batem = recusa (com sugestões para a pessoa escolher). Nunca adivinha."""
+    t = str(v or "").strip()
+    if not t:
+        return None, "sem empresa nesta linha", []
+    todas = empresas()
+    nome_de = lambda c: (todas[c].get("razao") or todas[c].get("fantasia") or doc_fmt(c))
+    sug = lambda cs: [{"cnpj": c, "nome": nome_de(c), "doc": doc_fmt(c)} for c in cs[:5]]
+    docs = [so_digitos(m.group(0)) for m in RE_DOC_CELULA.finditer(t)]
+    resto = _nome_chave(RE_DOC_CELULA.sub(" ", t))
+    if len(docs) > 1:
+        return None, "mais de um CNPJ/CPF na mesma célula", []
+    if docs:
+        d = docs[0]
+        if not (cnpj_valido(d) if len(d) == 14 else cpf_valido(d)):
+            return None, f"{doc_fmt(d)} não é um CNPJ/CPF válido (confira os números)", []
+        if d not in todas:
+            return None, f"{doc_fmt(d)} não está cadastrada no {NOME} (Cadastros → Empresas)", []
+        if resto and len(resto) >= 3 and resto not in {_nome_chave(todas[d].get("razao")), _nome_chave(todas[d].get("fantasia"))} - {""}:
+            return None, (f"o CNPJ {doc_fmt(d)} é de {nome_de(d)}, mas o nome escrito é outro: confira qual empresa emite"), sug([d])
+        return d, "", []
+    alvo = _nome_chave(t)
+    if len(so_digitos(t)) == 13 and len(alvo) == 13:  # o Excel come o zero da frente do CNPJ
+        d0 = "0" + so_digitos(t)
+        if d0 in todas:
+            return None, (f"\"{t[:20]}\" tem 13 números: o Excel pode ter tirado o zero da frente. Seria {nome_de(d0)} "
+                          f"({doc_fmt(d0)})? Escolha na linha ou corrija a planilha (coluna como Texto)"), sug([d0])
+        return None, f"\"{t[:20]}\" tem 13 números: o Excel pode ter tirado o zero da frente. Confira o CNPJ (14 números)", []
+    if len(so_digitos(t)) >= 8 and len(alvo) == len(so_digitos(t)):
+        return None, f"\"{t[:40]}\" não é um CNPJ completo: use os 14 números", []
+    iguais = [c for c, e in todas.items() if alvo and alvo in {_nome_chave(e.get("razao")), _nome_chave(e.get("fantasia"))} - {""}]
+    if len(iguais) == 1:
+        return iguais[0], "", []
+    if len(iguais) > 1:
+        return None, f"\"{t[:40]}\" é o nome de {len(iguais)} empresas (matriz e filial?): use o CNPJ", sug(iguais)
+    # parecido: nunca aceita sozinho, só sugere (a pessoa escolhe na linha)
+    pal = set(re.findall(r"[a-z0-9]{3,}", _sem_acento(t).lower())) - {"ltda", "eireli", "epp", "sa", "servicos", "servico", "comercio", "industria", "empresa", "nao", "que",
+                                                                          "dos", "das", "para", "com", "outra", "outro", "existe", "filial", "matriz"}
+    nota = []
+    for c, e in todas.items():
+        ns = [_nome_chave(e.get("razao")), _nome_chave(e.get("fantasia"))]
+        pw = set(re.findall(r"[a-z0-9]{3,}", _sem_acento(f"{e.get('razao') or ''} {e.get('fantasia') or ''}").lower()))
+        pts = len(pal & pw) + (2 if len(alvo) >= 4 and any(n and (alvo in n or n in alvo) for n in ns) else 0)
+        if pts:
+            nota.append((-pts, nome_de(c), c))
+    cs = [c for _, _, c in sorted(nota)]
+    if cs:
+        return None, (f"\"{t[:40]}\" não é o nome exato de nenhuma empresa cadastrada. Você quis dizer "
+                      + " ou ".join(f"{nome_de(c)} ({doc_fmt(c)})" for c in cs[:3]) + "? Escolha na linha ou use o CNPJ"), sug(cs)
+    return None, f"\"{t[:40]}\" não é uma empresa cadastrada no {NOME}", []
+
+
+def lote_varias(nome="", conteudo_b64="", texto="", criar=False, quem="Você", escolhas=None):
+    """Uma planilha (ou texto com colunas) com notas de VÁRIAS empresas: a coluna Empresa (CNPJ ou nome) diz quem emite.
+    O Espartano separa por empresa, confere cada grupo como na lista normal e, com criar=True, põe na fila de cada uma
+    as linhas sem problema. Empresa não reconhecida = linha recusada, com o motivo (nada vai para a empresa errada)."""
+    bruto, sep = _lote_tabela(nome, conteudo_b64, texto)
+    if not sep:
+        raise ValueError("Para várias empresas, a lista precisa de colunas (planilha, ou texto copiado do Excel/CSV) com uma coluna Empresa.")
+    linhas = [(i + 1, [str(c if c is not None else "").replace("\t", " ").replace("\n", " ").strip() for c in l])
+              for i, l in enumerate(bruto) if any(str(c or "").strip() for c in l)]
+    cab_i, col = None, None
+    for k, (_, l) in enumerate(linhas[:15]):
+        for j, c in enumerate(l):
+            if _norm_cab(c) in EMPRESA_SIN:
+                cab_i, col = k, j
+                break
+        if col is not None:
+            break
+    if col is None:
+        raise ValueError("Não achei a coluna da EMPRESA que vai emitir. Ponha uma coluna com o título \"Empresa\" e, em cada linha, "
+                         "o CNPJ (ou o nome, como está no cadastro) da empresa que emite a nota.")
+    cab = [c for j, c in enumerate(linhas[cab_i][1]) if j != col]
+    grupos, recusadas, ordem = {}, [], []
+    for n, l in linhas[cab_i + 1:]:
+        if not any(c for j, c in enumerate(l) if j != col):
+            continue
+        cnpj, motivo, sugs = empresa_da_celula(l[col] if col < len(l) else "")
+        esc = so_digitos((escolhas or {}).get(str(n)) or "")
+        if not cnpj and esc and esc in empresas():  # a pessoa escolheu na linha recusada
+            cnpj = esc
+        if not cnpj:
+            recusadas.append({"linha": n, "empresa": (l[col] if col < len(l) else "")[:60], "motivo": motivo, "sugestoes": sugs})
+            continue
+        if cnpj not in grupos:
+            grupos[cnpj] = []
+            ordem.append(cnpj)
+        grupos[cnpj].append((n, [c for j, c in enumerate(l) if j != col]))
+    if not grupos and not recusadas:
+        raise ValueError("A planilha não tem notas abaixo do cabeçalho.")
+    out = []
+    for cnpj in ordem:
+        e = empresa(cnpj)
+        ls = grupos[cnpj]
+        tsv = "\n".join("\t".join(x) for x in [cab] + [l for _, l in ls])
+        try:
+            r = lote_ler(cnpj, texto=tsv, separar=False)
+        except ValueError as erro:
+            out.append({"cnpj": cnpj, "empresa": e.get("fantasia") or e.get("razao") or doc_fmt(cnpj), "erro": str(erro), "notas": 0})
+            continue
+        orig = [n for n, _ in ls]
+        for x in r["linhas"]:  # nº da linha na planilha original
+            k = int(x.get("linha") or 0) - 2
+            x["linha"] = orig[k] if 0 <= k < len(orig) else x.get("linha")
+        dup = lambda a: str(a).startswith(("já está na fila", PARECE_REPETIDA))
+        boas = [x for x in r["linhas"] if not x["problemas"] and not any(dup(a) for a in x.get("avisos") or [])]
+        g = {"cnpj": cnpj, "empresa": e.get("razao") or e.get("fantasia") or doc_fmt(cnpj), "doc": doc_fmt(cnpj), "regime": r.get("regime") or "",
+             "notas": len(r["linhas"]), "valor": _valor_br(sum(_valor_lote(x["valor"])[0] or 0 for x in r["linhas"])),
+             "com_problema": [{"linha": x["linha"], "problemas": x["problemas"] + [a for a in x.get("avisos") or [] if dup(a)]}
+                              for x in r["linhas"] if x not in boas],
+             "na_fila_rascunho": [{"linha": x["linha"], "erros": x["na_fila"]} for x in boas if x.get("na_fila")],
+             "pendencia_empresa": r.get("pendencia_empresa") or [], "aviso_empresa": r.get("aviso_empresa") or [], "boas": len(boas)}
+        if criar and boas:
+            c = lote_criar(cnpj, boas, quem)
+            g.update(criadas=len(c["linhas"]), prontas=c["prontas"], rascunho=c["com_erro"])
+        out.append(g)
+    return {"ok": True, "grupos": out, "recusadas": recusadas, "coluna_empresa": cab_i is not None and linhas[cab_i][1][col],
+            "criado": bool(criar)}
+
+
+def lote_criar(cnpj, linhas, quem="Você"):
+    """Cria uma ficha na fila para cada linha marcada (na ordem). Prontas = validadas sem erro; o resto fica rascunho."""
+    e = empresa(cnpj)
+    if not linhas:
+        raise ValueError("Marque pelo menos uma nota.")
+    if len(linhas) > 300:
+        raise ValueError("No máximo 300 notas por vez.")
+    res = {"prontas": 0, "com_erro": 0, "linhas": []}
+    for x in linhas:
+        cod = _cod_lote(x.get("servico"), e)
+        ficha = _ficha_do_lote(e, x)
+        item = fila_salvar(cnpj, {"ficha": ficha, "pronta": True, "quem": quem})
+        if not cod:
+            item["validacao"]["erros"].insert(0, "Falta o código do serviço.")
+        ok = item["status"] == "pronta"
+        res["prontas" if ok else "com_erro"] += 1
+        res["linhas"].append({"linha": x.get("linha"), "id": item["id"], "status": item["status"], "erros": item["validacao"]["erros"]})
+    comunicar(e, NOME, f"Montei a fila por lista: {res['prontas']} nota(s) pronta(s), {res['com_erro']} com pendência (ficaram como rascunho).")
+    return res
 
 
 def planilha_modelo():
@@ -4936,7 +9100,7 @@ def gerar_prompt(cnpj, tipo, executor=None, pedido="", contato="", desde="", mod
         v["cabecalho"] += f"\n> Observações do cadastro: {e['observacoes']}"
     corpo = MODELO_MUSE if executor == "muse" and tipo in ("nota", "varias") else MODELOS[tipo][2]
     texto = (corpo.strip() + "\n" + REGRAS + RODAPE[executor] + PRIVACIDADE[executor]).format_map(v)
-    if executor in ("claude", "muse") and tipo in ("nota", "varias", "fila"):
+    if executor in ("claude", "muse") and tipo in ("nota", "varias", "fila", "lote"):
         texto += "\n\n" + texto_autorizacao(e["cnpj"], executor)
     arq = pasta / f"prompt_{tipo}.md"
     arq.write_text(texto, encoding="utf-8")
@@ -5002,6 +9166,7 @@ def login_no_perfil(e, perfil, cn):
 URL_CLAUDE = "https://claude.ai/new"
 
 
+@com_aviso("colando o pedido no Claude")
 def enviar_claude(texto, enviar=True):
     """Botão "Enviar para o Claude": abre o Claude numa aba e manda o prompt. No navegador do Espartano o texto é
     escrito e enviado sozinho; no Chrome da pessoa (que programa nenhum controla) a tela copia o prompt e a pessoa cola."""
@@ -5013,7 +9178,7 @@ def enviar_claude(texto, enviar=True):
     async def _env():
         from playwright.async_api import async_playwright
         async with async_playwright() as p:
-            b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}")
+            b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}", timeout=25000)
             pg = await b.contexts[0].new_page()
             await pg.goto(URL_CLAUDE, wait_until="domcontentloaded")
             caixa = pg.locator('div[contenteditable="true"]').first
@@ -5041,6 +9206,7 @@ def enviar_claude(texto, enviar=True):
         return {"ok": True, "colar": True, "msg": f"Abri o Claude: cole o prompt (Ctrl+V) e envie. ({str(ex)[:120]})"}
 
 
+@com_aviso("trocando de empresa")
 def trocar_empresa():
     """Botão Trocar de empresa: fecha o navegador do Espartano (o Chrome esquece o certificado escolhido), apaga o
     login do portal e do gov.br e abre de novo, limpo, com a tela do Espartano."""
@@ -5057,7 +9223,7 @@ def trocar_empresa():
         async def _limpar():
             from playwright.async_api import async_playwright
             async with async_playwright() as p:
-                b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}")
+                b = await p.chromium.connect_over_cdp(f"http://127.0.0.1:{PORTA_NAV}", timeout=25000)
                 ctx = b.contexts[0]
                 pg = ctx.pages[0] if ctx.pages else await ctx.new_page()
                 cdp = await ctx.new_cdp_session(pg)
@@ -5091,11 +9257,17 @@ def fazer_login(cnpj, executor=None, minutos=5, origem="terminal", ja_travado=Fa
 
 def _fazer_login(cnpj, executor=None, minutos=5):
     e = empresa(cnpj)
+    if e.get("precisa_procurador"):
+        raise ValueError("Esta empresa veio de um pacote de parâmetros e entrava por procuração. O procurador não viaja no pacote "
+                         "(CPF é dado pessoal): em Cadastros → Empresas → Editar, escolha o certificado com procuração neste computador.")
     executor = executor or executor_auto()
     log(f"inicio|{e.get('razao') or doc_fmt(e['cnpj'])} · {VIAS[e['via']]} · para {EXECUTORES[executor]['nome']}")
     por_cert = e["via"] in ("certificado", "procuracao")
     cn = cn_do_documento(e.get("procurador_cpf") if e["via"] == "procuracao" else e["cnpj"]) if por_cert else ""
     perfil = ""  # o portal sempre abre no navegador do Espartano: entra sozinho, uma aba só, sem reiniciar o seu Chrome
+    if e["via"] in ("procuracao", "govbr"):  # mesmo com a tela no Chrome da pessoa: só assim dá para escolher a empresa sozinho
+        log("passo|O portal abre no navegador do Espartano (não no seu Chrome): assim ele entra com o certificado e "
+            "escolhe a empresa em Representado por sozinho.")
     if perfil:
         log(f"passo|Abrindo o portal no seu Chrome (perfil {perfil})…")
         try:
@@ -5209,6 +9381,7 @@ def atualizar():
         raiz = next((p.parent for p in (tmp / "x").rglob("espartano.py")), None)
         if not raiz:
             raise RuntimeError("O pacote baixado não tem o espartano.py.")
+        parametros_backup(f"antes de atualizar da {VERSAO}")
         copia = DADOS / f"copia_versao_{VERSAO}"
         copia.mkdir(parents=True, exist_ok=True)
         for nome in ARQUIVOS_DO_PROGRAMA:
@@ -5492,7 +9665,7 @@ def criar_atalho(pasta, ico, tecla=""):
 
 def instalar(area_de_trabalho=True):
     print(f"{NOME} {VERSAO}: instalando em {BASE}")
-    subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--upgrade", "playwright>=1.40,<2", "pillow>=10,<13", "openpyxl>=3.1,<4"])
+    subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--upgrade", "playwright>=1.40,<2", "pillow>=10,<13", "openpyxl>=3.1,<4", "pypdf>=4,<7"])
     for p in (DADOS, PASTA_MD):
         p.mkdir(exist_ok=True)
     ico = criar_icone()
@@ -5661,6 +9834,16 @@ class Tela(BaseHTTPRequestHandler):
             from urllib.parse import parse_qs, urlparse
             q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
             return self._enviar(pagina_avisar(q).encode("utf-8"), "text/html; charset=utf-8")
+        if rota == "/api/lote/planilha_varias":
+            return self._enviar(lote_planilha_varias_xlsx(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                extra={"Content-Disposition": 'attachment; filename="Espartano - notas de varias empresas.xlsx"'})
+        if rota == "/api/lote/planilha":
+            from urllib.parse import parse_qs, urlparse
+            c = parse_qs(urlparse(self.path).query).get("cnpj", [""])[0]
+            e = empresa(c)
+            nome_arq = re.sub(r"[^A-Za-z0-9 .-]", "", _sem_acento(e.get("fantasia") or e.get("razao") or "empresa"))[:40].strip() or "empresa"
+            return self._enviar(lote_planilha_xlsx(c), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                extra={"Content-Disposition": f'attachment; filename="Espartano - notas para emitir - {nome_arq}.xlsx"'})
         if rota == "/api/fila/modelo":
             return self._enviar(planilha_modelo().encode("utf-8"), "text/csv; charset=utf-8",
                                 extra={"Content-Disposition": 'attachment; filename="Espartano - planilha da fila.csv"'})
@@ -5769,6 +9952,48 @@ class Tela(BaseHTTPRequestHandler):
             return {"ok": True}
         if rota == "/api/publico":
             return dados_publicos(d["cnpj"])
+        if rota == "/api/procuracao/vincular":
+            return procuracao_vincular(d.get("procurador"), d.get("docs"), d.get("nome", ""))
+        if rota == "/api/procuracao/desvincular":
+            return procuracao_desvincular(d.get("cnpj"))
+        if rota == "/api/nbs/explicar":
+            return {"ok": True, **nbs_explicar(d.get("nbs", ""), d.get("servico", ""))}
+        if rota == "/api/modelos/exportar":
+            return modelo_exportar_md(d["cnpj"], d.get("responsavel", ""), bool(d.get("validado")))
+        if rota == "/api/modelos/importar_md":
+            return modelo_importar_md(d["cnpj"], d.get("texto", ""), bool(d.get("aplicar")), d.get("codigos"))
+        if rota == "/api/aliquota/divergencia":
+            return aliquota_divergencia(d["cnpj"], d.get("usar") or "manter")
+        if rota == "/api/aliquota/entender":
+            v, txt = aliquota_sn_entender(d.get("valor"))
+            return {"ok": True, "valor": v, "explicacao": txt}
+        if rota == "/api/modelos/observacoes":
+            return observacoes_salvar(d["cnpj"], d.get("lista") or [])
+        if rota == "/api/observacoes":
+            return {"ok": True, "lista": observacoes_de(d.get("cnpj", ""), d.get("competencia", ""))}
+        if rota == "/api/modelos/precadastro":
+            return modelo_precadastro(d["cnpj"])
+        if rota == "/api/simples/fechamento":
+            try:
+                dados = base64.b64decode(d.get("pdf") or "", validate=True)
+            except Exception:
+                raise ValueError("Arquivo inválido.")
+            if len(dados) > 8 * 1024 * 1024:
+                raise ValueError("Arquivo grande demais.")
+            return {"ok": True, **simples_importar(d["cnpj"], dados, bool(d.get("aplicar")), d.get("aliquota", ""), bool(d.get("so_servico")))}
+        if rota == "/api/aliquota/lembrete":
+            return {"ok": True, "lembrete": aliquota_lembrete(d.get("cnpj", ""))}
+        if rota == "/api/aliquota/confirmar":
+            return aliquota_confirmar(d["cnpj"], bool(d.get("mudou")), d.get("aliquota", ""))
+        if rota == "/api/nbs/indicar":
+            e = empresa(d["cnpj"]) if d.get("cnpj") else {}
+            return {"ok": True, "lista": nbs_indicados(e, d.get("servico", "")), "nome": nome_nbs(d.get("nbs", "")),
+                    "combina": nbs_combina(d.get("servico", ""), d.get("nbs", "")), "aviso_tecnico": AVISO_TECNICO,
+                    "tabela": tabela_nbs().get("ok", False)}
+        if rota == "/api/cnae/guardar":
+            return cnae_guardar(d.get("cnpj"), d.get("principal", ""), d.get("secundarios", ""))
+        if rota == "/api/cnae/consulta":
+            return consulta_cnae(d.get("cnpj", ""), d.get("cnaes", ""), bool(d.get("receita")))
         if rota == "/api/importar":
             if not IMPORTANDO["rodando"]:
                 threading.Thread(target=importar_certificados, daemon=True).start()
@@ -5804,6 +10029,7 @@ class Tela(BaseHTTPRequestHandler):
         if rota == "/api/validar":
             r = validar_nota(d["cnpj"], d.get("ficha") or {})
             e = empresa(d["cnpj"])
+            pasta_empresa(e).mkdir(parents=True, exist_ok=True)
             arq = pasta_empresa(e) / f"validacao_{time.strftime('%Y%m%d_%H%M%S')}.json"
             arq.write_text(json.dumps({"ficha": d.get("ficha"), **r}, ensure_ascii=False, indent=1), encoding="utf-8")
             comunicar(e, NOME, f"Validei uma ficha de nota: **{r['resultado']}** ({len(r['erros'])} erro(s), {len(r['avisos'])} aviso(s)).")
@@ -5812,6 +10038,8 @@ class Tela(BaseHTTPRequestHandler):
             return {"ok": True, "item": fila_salvar(d["cnpj"], d)}
         if rota == "/api/fila/remover":
             return fila_remover(d["cnpj"], d["id"])
+        if rota == "/api/fila/pos-teste":
+            return fila_pos_teste(d["cnpj"], d.get("ids") or [], d.get("acao"))
         if rota == "/api/fila/marcar-emitida":
             return fila_marcar_emitida(d["cnpj"], d["id"], d.get("chave") or "", d.get("numero") or "")
         if rota == "/api/autorizacao":
@@ -5822,7 +10050,12 @@ class Tela(BaseHTTPRequestHandler):
         if rota == "/api/notas/conferir":
             return conferir_portal(d["cnpj"], d.get("filtro") or {}, d.get("quem") or "Você")
         if rota == "/api/notas/baixar":
-            return notas_baixar(d["cnpj"], d.get("chaves") or [], d.get("destino") or "", bool(d.get("lembrar")))
+            fmt = d.get("formato") or "ambos"
+            if fmt not in ("xml", "pdf", "ambos"):
+                raise ValueError("Formato: xml, pdf ou ambos.")
+            return notas_baixar(d["cnpj"], d.get("chaves") or [], d.get("destino") or "", bool(d.get("lembrar")), fmt)
+        if rota == "/api/notas/planilha":
+            return notas_planilha(d["cnpj"], d.get("filtro") or {}, d.get("chaves") or None)
         if rota == "/api/notas/estado":
             return {"ok": True, **{k: v for k, v in BAIXAR_ESTADO.items()}, "pasta_padrao": config().get("pasta_baixar") or str(pasta_downloads())}
         if rota == "/api/notas/resumo":
@@ -5835,8 +10068,12 @@ class Tela(BaseHTTPRequestHandler):
             return autorizacao_avisos()
         if rota == "/api/autorizacao/revogar":
             return autorizacao_revogar(d.get("cnpj") or "")
+        if rota == "/api/complementar/opcoes":
+            e = empresa(d["cnpj"])
+            return {"ok": True, "opcoes": complementar_opcoes(e, d.get("municipio") or _local("", e), d.get("servico") or "")}
         if rota == "/api/fila/emitir":
-            return fila_emitir(d["cnpj"], d.get("ids"), bool(d.get("teste")), bool(d.get("ciente")), d.get("quem") or "")
+            return fila_emitir(d["cnpj"], d.get("ids"), bool(d.get("teste")), bool(d.get("ciente")), d.get("quem") or "",
+                               str(d.get("tela") or "")[:40])
         if rota == "/api/modelos":
             e = empresa(d["cnpj"])
             return {"ok": True, "modelo": modelo_empresa(e["cnpj"]), **opcoes_modelos(e), "base": base_cnae(e),
@@ -5869,10 +10106,40 @@ class Tela(BaseHTTPRequestHandler):
         if rota == "/api/recomendacao":
             return {"ok": True, **recomendacao_servico(empresa(d["cnpj"]), d.get("servico") or ""),
                     "aviso": AVISO_FORA, "responsabilidade": AVISO_RESPONSABILIDADE}
+        if rota == "/api/lote/ler":
+            return lote_ler(d["cnpj"], d.get("nome", ""), d.get("conteudo", ""), d.get("texto", ""), d.get("col_valor"), d.get("colunas"))
+        if rota == "/api/lote/servicos":  # lista da coluna Serviço da tabela: aprendidos + indicados pelo CNAE
+            e = empresa(d["cnpj"])
+            lista = _servicos_empresa(e)
+            tem = {so_digitos(x["codigo"]) for x in lista}
+            for c in servicos_do_cnae(e):
+                if so_digitos(c) not in tem:
+                    lista.append({"codigo": _cod_fmt(c), "nome": nome_servico(c), "n": 0, "descricao": "", "cnae": True})
+            return {"ok": True, "servicos": lista[:40], "principal": (lista[0]["codigo"] if lista else ""), "lc_max": LC116_MAX,
+                    "observacoes": [o["texto"] for o in observacoes_de(e["cnpj"])]}
+        if rota == "/api/parametros/exportar":
+            return parametros_exportar()
+        if rota == "/api/parametros/importar":
+            dados = base64.b64decode(d.get("zip") or "")
+            if len(dados) > 20_000_000:
+                raise ValueError("Arquivo grande demais para um pacote de parâmetros.")
+            return parametros_importar(dados, bool(d.get("aplicar")), [str(x) for x in (d.get("trocar") or [])][:500])
+        if rota == "/api/parametros/backup":
+            return parametros_backup("manual")
+        if rota == "/api/lote/varias":
+            return lote_varias(d.get("nome", ""), d.get("conteudo", ""), d.get("texto", ""), bool(d.get("criar")), str(d.get("quem") or "Você")[:40],
+                               {str(k): str(v) for k, v in (d.get("escolhas") or {}).items()} if isinstance(d.get("escolhas"), dict) else None)
+        if rota == "/api/lote/casar":
+            e = empresa(d["cnpj"])
+            return {"ok": True, **casar_servico(e, d.get("servico", ""), d.get("municipio", ""))}
+        if rota == "/api/lote/descricoes":
+            return lote_descricoes(d["cnpj"], d.get("codigo", ""), d.get("competencia", ""))
+        if rota == "/api/lote/criar":
+            return {"ok": True, **lote_criar(d["cnpj"], d.get("linhas") or [], d.get("quem") or "Você")}
         if rota == "/api/fila/importar":
             return {"ok": True, **fila_importar(d["cnpj"], d.get("nome", ""), d["conteudo"], d.get("quem") or "Você")}
         if rota == "/api/portal/notas":
-            return portal_ir("/Notas/Emitidas")
+            return portal_ir("/Notas/Rascunhos" if d.get("rascunhos") else "/Notas/Emitidas")
         if rota == "/api/avisar":
             return avisar(d.get("quem") or "", d.get("cnpj") or "", d.get("numero") or "", d.get("chave") or "", bool(d.get("fim")),
                           bool(d.get("teste")), d.get("baixar") or "")
@@ -5902,7 +10169,38 @@ class Tela(BaseHTTPRequestHandler):
             return downloads_remover(d.get("ids") or [])
         if rota == "/api/fila/parar":
             FILA_ESTADO["parar"] = True
+            if SEQ_ESTADO["rodando"]:
+                SEQ_ESTADO["parar"] = True
             return {"ok": True}
+        if rota == "/api/ibs/indicar":
+            e_ = empresa(d["cnpj"]) if d.get("cnpj") else None
+            out = ibs_indicar(d.get("servico") or "", d.get("nbs") or "")
+            if e_:
+                out["regra"] = ibs_regra(regime_de(e_), d.get("competencia") or "")
+                out["config"] = ibs_config(e_["cnpj"])
+                out["padrao"] = {k: (modelo_empresa(e_["cnpj"])["codigos"].get(_cod6(d.get("servico") or "")) or {}).get(k, "") for k in CAMPOS_IBS}
+            return {"ok": True, **out}
+        if rota == "/api/ibs/config":
+            return ibs_config_salvar(d["cnpj"], d.get("ibs") or {})
+        if rota == "/api/sequencia/checar":
+            return sequencia_checar(d.get("empresas") or [], bool(d.get("teste", True)))
+        if rota == "/api/sequencia/emitir":
+            return sequencia_emitir(d.get("empresas") or [], bool(d.get("teste")), bool(d.get("ciente")),
+                                    str(d.get("quem") or "")[:40], str(d.get("tela") or "")[:40])
+        if rota == "/api/sequencia/estado":
+            if not SEQ_ESTADO["relatorio"] and not SEQ_ESTADO["rodando"]:
+                ult = _ler(DADOS / "sequencia_ultima.json", None)
+                return {"ok": True, **{k: v for k, v in SEQ_ESTADO.items() if k != "relatorio"}, "relatorio": None, "ultimo": ult,
+                        "etapa": FILA_ESTADO.get("etapa", "")}
+            return {"ok": True, **SEQ_ESTADO, "etapa": FILA_ESTADO.get("etapa", "")}
+        if rota == "/api/sequencia/empresas":  # empresas com notas prontas na fila (para montar a sequência)
+            out = []
+            for c, e_ in empresas().items():
+                n_ = [x for x in fila_ler(c) if x["status"] == "pronta"]
+                if n_:
+                    out.append({"cnpj": c, "nome": e_.get("fantasia") or e_.get("razao") or doc_fmt(c), "prontas": len(n_),
+                                "valor": _valor_br(sum(_num_br(x["ficha"].get("valor")) for x in n_))})
+            return {"ok": True, "empresas": sorted(out, key=lambda x: x["nome"])}
         if rota == "/api/leia":
             arqs = escrever_leia(atualizar_cnaes(d["cnpj"]) or empresa(d["cnpj"]))
             return {"ok": True, "arquivos": {k: str(v) for k, v in arqs.items()}}
@@ -6060,12 +10358,94 @@ def main(argv):
     if cmd == "instalar":
         instalar("--sem-area-de-trabalho" not in args)
         return 0
+    if cmd == "cnae" and len(args) >= 2:
+        alvo = " ".join(args[1:])
+        d = so_digitos(args[1])
+        r = consulta_cnae(d if len(d) in (11, 14) and d in empresas() else "", alvo if not (len(d) in (11, 14) and d in empresas()) else " ".join(args[2:]))
+        if r["empresa"]:
+            print(f"{r['empresa']} · {doc_fmt(r['cnpj'])} · {r['regime'] or 'regime não informado'}")
+        for k in r["cnaes"]:
+            print(f"\n[{k['origem']}] {k['cnae']} {k['descricao']}")
+            for s in k["servicos"]:
+                print(f"   {s['codigo']}  {s['nome']}  ({'indicado' if s['forca'] == 'indicado' else 'outro desdobro'})")
+                for n in s.get("nbs") or []:
+                    print(f"        NBS {n['fmt']}  {n['nome']}")
+            for s in k["pelo_ramo"]:
+                print(f"   item {s['codigo']}  {s['nome']}  (mesmo ramo: confira o subitem no portal)")
+            if not k["servicos"] and not k["pelo_ramo"]:
+                print("   nenhum serviço indicado (comércio/indústria?): confira com o contador")
+            for b in k["barreiras"]:
+                print("   ⚠", b)
+        for o in r["obs"] + [r["aviso"], AVISO_TECNICO]:
+            print(o)
+        return 0
+    if cmd == "simples" and len(args) >= 3:
+        al = args[args.index("--aliquota") + 1] if "--aliquota" in args and args.index("--aliquota") + 1 < len(args) else ""
+        r = simples_importar(so_digitos(args[1]), Path(args[2]).read_bytes(), "--aplicar" in args, al, "--so-servico" in args)
+        print(f"Fechamento {r['pa'][5:]}/{r['pa'][:4]} -> notas de {r['mes_nota'][5:]}/{r['mes_nota'][:4]} · Anexo {r['anexo'] or '?'} {r['faixa']}")
+        print(f"  alíquota do Simples recalculada: {r['aliquota'] or '—'}% · a do fechamento: {r['aliquota_pa'] or '—'}% · parte do ISS (só conferir): {r['iss'] or '—'}%")
+        for a in r["avisos"]:
+            print("  ⚠", a)
+        print(f"  gravada: {r['gravada']['valor']}% em {r['gravada']['mes']}" if r.get("gravada") else "  (nada gravado: use --aplicar [--aliquota 6,00])")
+        print(AVISO_TECNICO)
+        return 0
+    if cmd == "parametros" and len(args) >= 2 and args[1] in ("backup", "exportar", "importar"):
+        if args[1] == "backup":
+            print(parametros_backup("manual (terminal)")["pasta"])
+        elif args[1] == "exportar":
+            r = parametros_exportar()
+            destino = Path(args[2]) if len(args) >= 3 else BASE / r["nome"]
+            destino.write_bytes(base64.b64decode(r["base64"]))
+            print("Parâmetros exportados (sem senhas) em", destino)
+        else:
+            r = parametros_importar(Path(args[2]).read_bytes(), "--aplicar" in args)
+            print(json.dumps({k: v for k, v in r.items() if k != "nomes"}, ensure_ascii=False, indent=1))
+            if "--aplicar" not in args:
+                print("Nada foi gravado. Para juntar ao que já existe (sem apagar nada), repita com --aplicar.")
+        return
+    if cmd == "padrao" and len(args) >= 3 and args[1] in ("exportar", "importar"):
+        if args[1] == "exportar":
+            r = modelo_exportar_md(so_digitos(args[2]))
+            destino = Path(args[3]) if len(args) >= 4 and not args[3].startswith("--") else Path.cwd() / r["arquivo"]
+            destino.write_text(r["texto"], encoding="utf-8")
+            print("Padrão exportado em", destino)
+            return 0
+        if len(args) < 4:
+            print("Uso: padrao importar <CNPJ> <arquivo.md> [--aplicar]")
+            return 1
+        r = modelo_importar_md(so_digitos(args[2]), Path(args[3]).read_text(encoding="utf-8", errors="replace"), "--aplicar" in args)
+        print(r["conclusao"])
+        for x in r["servicos"]:
+            print(f"   {x['codigo']}  compl {x['complementar'] or '—'}  NBS {x['nbs_fmt'] or '—'} {x['nbs_nome']}")
+        for x in r["problemas"]:
+            print("   ⚠", x)
+        print("Absorvido:", ", ".join(r["aplicados"]) if r.get("aplicados") else "nada (use --aplicar)")
+        return 0
+    if cmd == "nbs" and len(args) >= 2:
+        e = empresa(so_digitos(args[2])) if len(args) >= 3 and so_digitos(args[2]) in empresas() else {}
+        lista = nbs_indicados(e, args[1], 30)
+        print(f"{_cod_fmt(so_digitos(args[1])[:6])} {nome_servico_portal(args[1])}")
+        for n in lista:
+            print(f"   NBS {n['fmt']}  {n['nome']}  ({n['forca']})")
+        if not lista:
+            print("   sem NBS na tabela para este item: confira no portal")
+        print(AVISO_TECNICO)
+        return 0
+    if cmd == "procuracao" and len(args) >= 3:
+        for v in procuracao_vincular(args[1], " ".join(args[2:]))["vinculos"]:
+            print(f"{doc_fmt(v['doc'])}  {v['nome']}  {v['status']}")
+        return 0
     if cmd == "empresas":
         for c, e in empresas().items():
             print(f"{doc_fmt(c)}  {e.get('razao') or e.get('fantasia')}  [{VIAS[e['via']]}]  {pasta_empresa(e)}")
         return 0
     if cmd == "login" and len(args) >= 2:
-        r = fazer_login(args[1], executor)
+        if not tela_aberta():  # com a tela fechada, este processo mostra o aviso
+            threading.Thread(target=aviso_loop, daemon=True).start()
+        try:
+            r = fazer_login(args[1], executor)
+        finally:
+            SINAL_AVISO.unlink(missing_ok=True)
         print(json.dumps(r, ensure_ascii=False))
         return 0 if r.get("ok") else 1
     if cmd == "prompt" and len(args) >= 3:
@@ -6092,6 +10472,33 @@ def main(argv):
         for ex, arq in escrever_leia(atualizar_cnaes(args[1]) or empresa(args[1])).items():
             print(f"{EXECUTORES[ex]['nome']}: {arq}")
         return 0
+    if cmd == "varias":  # uma planilha com notas de várias empresas (coluna Empresa) → separa; --criar põe na fila de cada uma
+        arq = args[1] if len(args) >= 2 and not args[1].startswith("--") else ""
+        if not arq or not Path(arq).is_file():
+            print("Uso: varias <planilha.xlsx|.csv> [--criar]   (a planilha precisa de uma coluna Empresa com o CNPJ ou o nome do cadastro)")
+            return 2
+        pa = Path(arq)
+        try:
+            r = lote_varias(pa.name, base64.b64encode(pa.read_bytes()).decode(), criar="--criar" in args,
+                            quem=EXECUTORES.get(executor or "claude", {}).get("nome", "Claude") + " (terminal)")
+        except ValueError as erro:
+            print(erro)
+            return 1
+        for g in r["grupos"]:
+            print(f"{g['empresa']} ({doc_fmt(g['cnpj'])}): {g['notas']} nota(s), R$ {g.get('valor', '0,00')}"
+                  + (f" | {g['erro']}" if g.get("erro") else "")
+                  + (f" | na fila: {g.get('criadas', 0)} ({g.get('prontas', 0)} prontas)" if r["criado"] else f" | {g.get('boas', 0)} sem problema"))
+            for m in g.get("pendencia_empresa") or []:
+                print("   ⛔ pendência da empresa:", m)
+            for m in g.get("aviso_empresa") or []:
+                print("   ⚠", m)
+            for x in g.get("com_problema") or []:
+                print(f"   linha {x['linha']}: " + "; ".join(x["problemas"]))
+        for x in r["recusadas"]:
+            print(f"RECUSADA linha {x['linha']} ({x['empresa'] or 'vazia'}): {x['motivo']}")
+        if not r["criado"]:
+            print("Nada foi para a fila. Confira com a pessoa e rode de novo com --criar. Depois: sequencia (emitir em sequência é pela tela).")
+        return 0 if not r["recusadas"] else 1
     if cmd == "fila" and len(args) >= 3:
         cnpj, acao = args[1], args[2]
         if acao == "adicionar":
@@ -6106,6 +10513,47 @@ def main(argv):
                                       "quem": EXECUTORES.get(executor or "claude", {}).get("nome", "Claude") + " (terminal)"})
             print(json.dumps(item, ensure_ascii=False, indent=1))
             return 0 if item["status"] == "pronta" or "--pronta" not in args else 1
+        if acao == "lote":  # muitas notas: planilha (.xlsx/.csv/.txt) ou texto → resumo; --criar põe na fila
+            arq, txt = (args[3] if len(args) >= 4 and not args[3].startswith("--") else ""), _arg(args, "--texto", "")
+            if arq and not Path(arq).is_file():
+                print(f"Não achei o arquivo: {arq}. Confira o caminho (use aspas se tiver espaço).")
+                return 2
+            if arq:
+                pa = Path(arq)
+                r = lote_ler(cnpj, nome=pa.name, conteudo_b64=base64.b64encode(pa.read_bytes()).decode())
+            elif txt:
+                r = lote_ler(cnpj, texto=txt)
+            else:
+                print("Uso: fila <CNPJ> lote <planilha.xlsx|.csv|.txt> [--criar]  ou  fila <CNPJ> lote --texto \"…\" [--criar]")
+                return 2
+            ls = r["linhas"]
+            tot = sum((_valor_lote(l["valor"])[0] or 0) for l in ls)
+            print(f"Você está tentando emitir {len(ls)} nota(s) pela {r['empresa']}: "
+                  f"{sum(l['tipo'] == 'CNPJ' for l in ls)} CNPJ, {sum(l['tipo'] == 'CPF' for l in ls)} CPF, "
+                  f"{sum(bool(l['sem_doc']) for l in ls)} sem CPF/CNPJ, {sum(l['tipo'] == '?' for l in ls)} com CPF/CNPJ inválido. Total R$ {_valor_br(tot)}.")
+            nomes = dict(LOTE_COLUNAS)
+            print("Colunas: " + (" · ".join(f"{nomes.get(p, p).split(' (')[0].replace(' *', '')} = coluna {int(j) + 1}"
+                                            for j, p in sorted(r["mapa_usado"].items(), key=lambda x: int(x[0]))) or "texto livre (cada dado achado pelo formato)") + ".")
+            if r.get("ignorei_1a"):
+                print("Ignorei a 1ª linha (parece título):", r["ignorei_1a"])
+            sem_serv = [l["linha"] for l in ls if "servico" in (l.get("sugestoes") or [])]
+            if sem_serv:
+                outros = [x for x in r["servicos"] if x["codigo"] != r["servico_principal"]][:6]
+                print(f"{len(sem_serv)} nota(s) sem código do serviço: usei {r['servico_principal']} (o da empresa)."
+                      + (" Outros indicados: " + ", ".join(f"{x['codigo']} {x['nome'][:30]}" for x in outros) if outros else ""))
+            for l in ls:
+                print(f"  linha {l['linha']}: {l['tipo']} {l['tomador']} | R$ {l['valor']} | {l['servico']}"
+                      + (f" | PROBLEMA: {'; '.join(l['problemas'])}" if l["problemas"] else "") + (f" | aviso: {'; '.join(l.get('avisos') or [])}" if l.get("avisos") else ""))
+            if "--criar" not in args:
+                print("Nada foi posto na fila. Mostre o resumo à pessoa; com o OK, rode de novo com --criar.")
+                return 0
+            boas = [l for l in ls if not l["problemas"]]
+            if not boas:
+                print("Nenhuma linha sem problema para pôr na fila.")
+                return 1
+            res = lote_criar(cnpj, boas, quem=EXECUTORES.get(executor or "claude", {}).get("nome", "Claude") + " (terminal)")
+            print(f"Na fila: {res['prontas']} pronta(s), {res['com_erro']} com pendência (rascunho). Fora da fila (com problema): {len(ls) - len(boas)}.")
+            return 0
         if acao == "listar":
             for x in fila_ler(cnpj):
                 print(x["id"], x["status"], x["ficha"].get("tomador"), x["ficha"].get("valor"), (x.get("resultado") or {}).get("numero") or "")
@@ -6113,6 +10561,7 @@ def main(argv):
         if acao == "emitir":
             real = "--teste" not in args
             ids = _arg(args, "--ids")
+            print("⚖ " + AVISO_RESPONSABILIDADE)
             if real:
                 aut = autorizacao_ler(cnpj)
                 if not aut:
@@ -6120,6 +10569,9 @@ def main(argv):
                           "🔐 Autorizações para IAs: empresa ou todas, quantas notas e prazo). Sem ela: `fila <CNPJ> emitir --teste`.")
                     return 2
                 prontas = [x["id"] for x in fila_ler(cnpj) if x["status"] == "pronta" and (not ids or x["id"] in ids.split(","))]
+                fora = _ids_fora(cnpj, ids)
+                if fora:
+                    print(f"Não entram nesta emissão ({len(fora)}): "); print("\n".join(fora))
                 if not prontas:
                     print("Nenhuma ficha pronta.")
                     return 1
@@ -6141,6 +10593,9 @@ def main(argv):
                 return 0 if len(feitas) == len(lista) else 1
             if not tela_aberta():  # com a tela aberta, ela mostra a tarja e acompanha a fila (um aviso só)
                 threading.Thread(target=aviso_loop, daemon=True).start()
+            fora = _ids_fora(cnpj, ids)
+            if ids and len(fora) == len(ids.split(",")):
+                print("Nenhuma das fichas pedidas está pronta:"); print("\n".join(fora)); return 1
             fila_emitir(cnpj, ids.split(",") if ids else None, teste=True)
             FILA_ESTADO["_thread"].join()
             SINAL_AVISO.unlink(missing_ok=True)
@@ -6148,15 +10603,69 @@ def main(argv):
                 r = x.get("resultado") or {}
                 print(x["id"], x["status"], r.get("status", ""), r.get("rascunho_url", ""), r.get("tempos", ""))
             print(FILA_ESTADO["mensagem"])
-            return 0
+            if fora:
+                print(f"Não testadas ({len(fora)}): "); print("\n".join(fora))
+            return 0 if not fora else 1
         if acao == "marcar-emitida" and len(args) >= 4:
             print(json.dumps(fila_marcar_emitida(cnpj, args[3], _arg(args, "--chave", ""), _arg(args, "--numero", "")), ensure_ascii=False, indent=1))
             return 0
-        print("Ações: adicionar [--pronta], listar, emitir --teste [--ids a,b], marcar-emitida <id> --chave <chave>. Emitir de verdade: pela tela, ou `emitir` "
+        print("Ações: adicionar [--pronta], lote <planilha|--texto> [--criar], listar, emitir --teste [--ids a,b], marcar-emitida <id> --chave <chave>. Emitir de verdade: pela tela, ou `emitir` "
               "com a autorização dada pela pessoa na tela.")
         return 2
+    if cmd == "sequencia" and len(args) >= 2:
+        # várias empresas, uma depois da outra: sequencia <CNPJ> <CNPJ> … [--teste] [--checar]
+        cnpjs = [so_digitos(x) for x in args[1:] if not x.startswith("--")]
+        teste, so_checar = "--teste" in args, "--checar" in args
+        print("⚖ " + AVISO_RESPONSABILIDADE)
+        chk = sequencia_checar(cnpjs, teste or so_checar)
+        for l in chk["empresas"]:
+            print(f"- {l['nome']} ({doc_fmt(l['cnpj'])}): {l['prontas']} nota(s), R$ {l['valor']}"
+                  + (" · PROBLEMA: " + "; ".join(l["problemas"]) if l["problemas"] else " · ok")
+                  + (" · aviso: " + "; ".join(l["avisos"]) if l["avisos"] else ""))
+        if so_checar or not chk["pode"]:
+            print("Pode começar." if chk["pode"] else "Resolva os problemas (ou tire a empresa) antes de começar.")
+            return 0 if chk["pode"] else 1
+        lista = cnpjs
+        if not teste:
+            lista, sem = [], []
+            for c in cnpjs:
+                aut = autorizacao_ler(c)
+                if not aut:
+                    sem.append(c)
+                    continue
+                pr = [x["id"] for x in fila_ler(c) if x["status"] == "pronta"]
+                lista.append({"cnpj": c, "ids": pr if aut.get("restantes") is None else pr[:int(aut["restantes"])]})
+            if sem:
+                print("Emissão de verdade pelo terminal só com a AUTORIZAÇÃO da pessoa, dada na tela (Cadastros → 🔐 "
+                      f"Autorizações para IAs). Sem autorização: {', '.join(doc_fmt(c) for c in sem)}. Sem ela: `sequencia … --teste`.")
+                return 2
+        if not tela_aberta():
+            threading.Thread(target=aviso_loop, daemon=True).start()
+        sequencia_emitir(lista, teste=teste, ciente=True, quem="Claude (terminal)" + ("" if teste else ", autorizado pela pessoa"))
+        while SEQ_ESTADO["rodando"]:
+            time.sleep(0.5)
+        SINAL_AVISO.unlink(missing_ok=True)
+        r = SEQ_ESTADO["relatorio"] or {}
+        if not teste:
+            for x in r.get("empresas", []):
+                _autorizacao_usar(x["feitas"], x["cnpj"])
+        print(r.get("titulo", ""))
+        print(r.get("situacao", ""))
+        for x in r.get("empresas", []):
+            print(f"- {x['nome']}: {x['feitas']} de {x['pedidas']} · R$ {x['valor']} · erros {x['erros']} · sem confirmação "
+                  f"{x['sem_confirmacao']} · não tentadas {x['nao_tentadas']}" + (f" · nº {', '.join(x['numeros'])}" if x["numeros"] else ""))
+        if r.get("parou"):
+            print("A sequência parou: " + r["parou"])
+        return 0 if r.get("sem_pendencia") else 1
     if cmd == "aviso":
-        mostrar_aviso()
+        try:
+            mostrar_aviso()
+        except Exception as erro:  # pythonw não mostra erro: deixa registrado para conferir
+            (DADOS / "aviso_erro.txt").write_text(f"{time.strftime('%d/%m/%Y %H:%M:%S')} {erro!r}", encoding="utf-8")
+            return 1
+        return 0
+    if cmd == "emitida-aviso":
+        mostrar_emitida()
         return 0
     if cmd == "status":
         print(json.dumps(ocupado(), ensure_ascii=False))
@@ -6208,5 +10717,19 @@ def main(argv):
     return 2
 
 
+def _main_seguro(argv):
+    """Terminal: erro esperado vira uma mensagem simples, sem Traceback."""
+    try:
+        return main(argv)
+    except (ValueError, KeyError, FileNotFoundError, PermissionError) as erro:
+        msg = erro.args[0] if isinstance(erro, KeyError) and erro.args else erro
+        if isinstance(erro, FileNotFoundError):
+            msg = f"Arquivo não encontrado: {erro.filename or erro}"
+        elif isinstance(erro, KeyError):
+            msg = f"Não achei: {msg} (confira o CNPJ; a empresa precisa estar cadastrada)."
+        print(f"Erro: {msg}")
+        return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(_main_seguro(sys.argv[1:]))

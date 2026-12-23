@@ -47,8 +47,14 @@
 | `dados\evolucoes.md`, `dados\oficial_*`, `dados\copia_antes_evolucao_*` | anotações das evoluções (sem dado de cliente) e cópias do programa para comparar | até você apagar |
 | `dados\indice_notas.json`, `dados\conferencia_<CNPJ>.json` | índice das notas do app Baixar NFS-e (número, data, valor, CNPJ/CPF das partes) e a última conferência com o portal | refeitos sozinhos; até você apagar |
 | `MD\<empresa>\relatorios\` | relatórios de conferência portal × app | até você apagar |
+| `dados\emitida_aviso.txt` | o texto da última janelinha de "nota emitida" (número e hora, sem cliente) | trocado a cada nota |
+| `dados\aviso_erro.txt` | só se o aviso azul falhar ao abrir: a hora e o erro (sem cliente) | trocado a cada falha |
+| `dados\aviso.vivo` | sinal de vida do aviso azul (só a hora, sem cliente) | trocado a cada 0,3 s; some quando o programa fecha |
+| `dados\complementar_exigido.json` | município + código do serviço que o portal barrou sem complementar, e as opções públicas do portal (sem cliente) | fica para avisar nas próximas notas |
 | `dados\autorizacao.json` | a autorização que você deu na tela (empresa, quantas notas faltam, até que horas) | some no prazo ou ao revogar |
 | `Evoluções para enviar\` | o `.md` exportado das evoluções: só o programa, com CPF/CNPJ/e-mail/telefone/nomes trocados por [removido]; **confira antes de enviar** | até você apagar (fora do GitHub) |
+| Pacote **Exportar parâmetros** (.zip) e padrão **.md** | só campos permitidos (empresa, padrões, alíquotas, observações, IBS/CBS). **Não leva** procurador (CPF e nome), e-mail, telefone, endereço, certificado, senha, notas nem pastas do PC; CPF/e-mail escritos em textos saem como [CPF retirado] / [e-mail retirado] (1.10.3) | onde você salvar; confira antes de mandar |
+| `dados\backups\` | cópia automática dos parâmetros antes de cada atualização (fica no seu PC) | guarda as 15 últimas |
 
 A descrição padrão dos modelos pode conter o nome de um cliente (se a nota original tinha). Ela fica só aqui e é
 usada só para preencher a próxima nota; para limpar, use **Refazer o aprendizado desta empresa** ou edite o modelo.
@@ -77,3 +83,7 @@ projetos com memória.
 
 ## Achou um problema de segurança?
 Fale direto pelo WhatsApp ou Instagram da tela **GitHub e contatos**, sem publicar detalhes antes da correção.
+
+---
+<!-- ESPARTANO-AUTORIA -->
+*Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita.*

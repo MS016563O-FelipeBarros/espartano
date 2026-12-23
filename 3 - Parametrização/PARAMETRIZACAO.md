@@ -61,3 +61,7 @@ Pelo Claude: `python espartano.py configurar --executor voce [--perfil <perfil d
 ## 7. App Baixar NFS-e (opcional)
 Se estiver instalado (pasta `C:\Baixar NFSe`), o Espartano espera a nota chegar lá (~1 minuto), copia o XML para
 `notas\` e abre o app para o PDF (Zip → PDF/DANFSe). Sem o app, baixe pelo portal.
+
+---
+<!-- ESPARTANO-AUTORIA -->
+*Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita.*

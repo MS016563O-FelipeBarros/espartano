@@ -42,12 +42,32 @@ O Claude pergunta onde está o pacote, confere o Python e o Chrome, instala, cad
 ---
 
 ## Como usar
-
 1. Escolha a empresa e clique em **Entrar**: o portal abre logado.
-2. No topo, escolha quem trabalha: **Você**, **Espartano** (o robô emite; o Claude e o Muse só preenchem), **Claude** ou **Muse**. Ao clicar em Claude ou Muse abre o **leia-me** da empresa (CNPJ, regime, serviços permitidos, restrições, validador). Copie em Markdown ou baixe o `.md` e entregue ao assistente.
-3. Na tela **Prompts**, gere o prompt da tarefa (uma nota, várias notas uma de cada vez, WhatsApp, baixar notas, atualização semanal) e use **✔ Validar nota** antes de emitir.
-
-Uma nota por vez. Nada de lote.
+2. No topo, escolha quem trabalha: **Você**, **Espartano** (o robô emite; o Claude e o Muse só preenchem), **Claude** ou **Muse**. Ao clicar em Claude ou Muse abre o
+   **leia-me** da empresa (CNPJ, regime, serviços permitidos, restrições, validador). Copie em Markdown ou baixe
+   o `.md` e entregue ao assistente.
+3. Menu **Emitir nota**: uma nota, várias em fila ou **muitas notas de uma vez** (planilha modelo, planilha sua
+   mesmo fora de ordem, texto colado ou tabela montada na tela). O Espartano mostra o que entendeu, você confere e
+   ele emite em fila, uma nota de cada vez. Texto bagunçado ou numa linha só também é separado nota por nota.
+   O **☰ → Treinamento** é por temas (Parametrização, Portal, Emissão, Cancelamento, Baixar, Claude e Muse, Ajuda),
+   cada treinamento com o passo a passo e o **▶ Ver como faz**.
+   Em **Empresas**, a **🔎 Consulta CNAE** mostra os códigos de serviço de cada CNAE e os **NBS** que combinam (tabela
+   oficial LC 116 x NBS); a nota **fora do padrão** aparece lado a lado com o padrão, com o nome de cada código. Tudo
+   é indicação: confirme com o contador; em **Modelos de emissão** o contador monta o **padrão de emissão**, exporta e
+   importa em Markdown (com as **📝 observações prontas** da empresa; a tabela de notas puxa NBS e complementar pelo código;
+   os parâmetros ficam guardados ao atualizar e podem ir para outro computador), e o **fechamento do Simples (PDF)** dá a alíquota
+   do mês seguinte (fechamento de outra empresa é recusado; Recibo só com confirmação); em **Certificados**, o botão
+   **🤝 Procurações** liga ao certificado (e-CPF ou e-CNPJ do escritório) as empresas que ele representa no portal.
+4. Na tela **Prompts**, gere o prompt da tarefa (uma nota, várias, muitas notas, WhatsApp, baixar notas,
+   atualização semanal) e use **✔ Validar nota** antes de emitir.
+5. **Várias empresas em sequência**: em Muitas notas, **📥 Importe uma planilha de outra empresa** para cada empresa e
+   emita todas em **🏢 Várias empresas em sequência** (confere a empresa logada a cada nota, um relatório só no fim).
+   Ou traga **tudo numa planilha só** com a coluna **Empresa** (aba 📚 Várias empresas numa planilha): o Espartano separa
+   e recusa empresa não reconhecida. O pacote de parâmetros não leva dados de pessoa (procurador, e-mail, telefone).
+   **Baixar notas** tem empresa própria (não troca o login), XML / PDF / ambos e **📊 Relatório (planilha)**.
+6. **IBS/CBS a partir de 2027**: responda o card 🧾 IBS/CBS em Modelos de emissão e confira cClassTrib e indicador da
+   operação em cada serviço (indicação pela tabela oficial do Anexo VIII). A ficha tem também retenções e descontos.
+   Lucro Presumido e Lucro Real ainda não foram testados no portal.
 
 ## O que tem aqui
 
@@ -58,12 +78,14 @@ Uma nota por vez. Nada de lote.
 | [COMO INSTALAR - passo a passo.txt](<COMO INSTALAR - passo a passo.txt>) | Instalação sem o Claude |
 | [1 - LEIA-ME](<1 - LEIA-ME/LEIA-ME.md>) | Comece aqui: guia, novidades e segurança |
 | [2 - Instruções para emissão de nota](<2 - Instruções para emissão de nota>) | Treinamentos do Claude e do Muse e prompts de início de nota |
-| [3 - Parametrização](<3 - Parametrização>) | Instalar, configurar e a planilha modelo da fila |
+| [3 - Parametrização](<3 - Parametrização>) | Instalar, configurar, a planilha modelo da fila e as tabelas do portal (NBS, códigos de serviço, complementares e IBS/CBS) |
 | [4 - Skills](<4 - Skills>) | Skill do Claude, validador de CNAE, skill de evolução e instruções do Muse |
 
 ## Validador
 
 O validador de CNAE e as regras de emissão vêm da skill **emissao-nfse-whatsapp** ([emissor-nfse-nacional](https://github.com/MS016563O-FelipeBarros/emissor-nfse-nacional)), incluída em `4 - Skills/Claude/emissao-nfse-whatsapp/`.
+
+As tabelas de IBS/CBS (`3 - Parametrização`) vêm do repositório oficial da Receita Federal (github.com/ReceitaFederal/calculadora-rtc-regime-regular, Anexo VIII) e das listas do portal.
 
 ## Evoluir o Espartano com o seu Claude
 
@@ -88,3 +110,6 @@ As sugestões de código de serviço, NBS e tributação **não substituem** a a
 ---
 
 Feito por **Felipe Barros**, contador, sócio da [Camargo & Barros Contabilidade Integrada](https://www.instagram.com/camargoebarros). Mais materiais em [ia-para-empresarios](https://github.com/MS016563O-FelipeBarros/ia-para-empresarios). Fale comigo no [WhatsApp](https://wa.me/5567991034567) ou no [Instagram](https://www.instagram.com/m.felipe_barros).
+
+<!-- ESPARTANO-AUTORIA -->
+*Espartano · criado por Márcio Felipe Barros Medeiros · GitHub: https://github.com/MS016563O-FelipeBarros · Instagram: https://www.instagram.com/m.felipe_barros · Distribuído de forma gratuita.*
