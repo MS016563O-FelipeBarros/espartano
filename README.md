@@ -3,12 +3,20 @@
 Acessório de **login no Emissor Nacional de NFS-e** ([nfse.gov.br](https://www.nfse.gov.br/EmissorNacional)) para quem emite nota de serviço com a ajuda do **Claude** ou do **Muse**, ou sozinho. Ele entra no portal pela empresa escolhida (certificado digital, procuração ou gov.br) e entrega ao assistente um **leia-me** com o que aquela empresa pode emitir.
 
 > [!NOTE]
-> **✅ Material atualizado: versão 1.10.7 · última atualização em 23 de dezembro de 2026.**
+> **✅ Material atualizado: versão 1.10.9 · última atualização em 23 de dezembro de 2026.**
 
 <details>
 <summary><b>🆕 O que tem nesta atualização (clique para abrir)</b></summary>
 
 <br>
+
+**Novidades da 1.10.9**
+- A assinatura fica fixa no rodapé do menu ☰, em qualquer altura de tela.
+- Os exemplos aparecem na tela como "documento de EXEMPLO (inventado)", em vez de "CPF/CNPJ inválido".
+
+**Novidades da 1.10.8**
+- **Exemplos que não são de ninguém:** os exemplos da tela usam CPF/CNPJ com dígito errado de propósito (12.345.678/0001-00, 123.456.789-00), que não existem na Receita, e e-mails em `example.com`. Essas linhas nunca viram nota.
+- O script do certificado automático sai com quebras de linha corretas no Windows.
 
 **Novidades da 1.10.7**
 - **Assinatura do autor** no programa, na tela, no instalador e em todos os documentos.
@@ -36,6 +44,7 @@ Acessório de **login no Emissor Nacional de NFS-e** ([nfse.gov.br](https://www.
 - Planilha única com várias empresas: só aceita a empresa pelo CNPJ ou pelo nome exato.
 - Privacidade: o pacote de parâmetros não leva procurador, e-mail, telefone nem CPF.
 - Correções do portal: lista do IBS que carregava, líquido com retenção e conferência da revisão pelo rótulo.
+- Exemplos da tela com documentos inventados, que não são de ninguém.
 
 O detalhe de cada versão está em [1 - LEIA-ME/NOVIDADES.md](<1 - LEIA-ME/NOVIDADES.md>).
 

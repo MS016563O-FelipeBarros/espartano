@@ -217,7 +217,7 @@ tr.lt-prob td{background:rgba(255,107,90,.05)}
 #lm-texto{height:50vh;max-height:none}
 .lm-barra{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0 12px}
 .lm-barra .fechar-grande{margin-left:auto;font-size:15px;padding:10px 18px}
-.menu .autoria{font:400 11px var(--sans,inherit);color:var(--txt-2);padding:10px 8px 0;line-height:1.5}.menu .autoria b{color:var(--txt);font-weight:500}.menu .autoria a{color:var(--txt-2)}
+.menu .autoria{font:400 11px var(--sans,inherit);color:var(--txt-2);line-height:1.5;position:sticky;bottom:-22px;margin:auto -14px -22px;padding:10px 22px 14px;background:rgb(9,13,26);border-top:1px solid rgba(255,255,255,.08);flex-shrink:0}.menu .autoria b{color:var(--txt);font-weight:500}.menu .autoria a{color:var(--txt-2)}
 .menu .onde{font:400 10.5px var(--mono);color:var(--txt-3);padding:18px 8px 0;line-height:1.6;word-break:break-all}
 .modal{position:relative;width:min(760px,96vw);max-height:calc(100vh - 100px);overflow:auto;padding:28px 30px;border-radius:26px;border:1px solid rgba(255,255,255,.12);
   background:linear-gradient(165deg,rgba(22,30,56,.97),rgba(9,12,24,.98));box-shadow:var(--shadow);animation:sobe .4s var(--ease)}
@@ -511,21 +511,21 @@ body:has(.topo.t2) main{padding-top:124px}
       <div class="acoes"><button class="btn" onclick="baixarVariasPlanilha()">⬇ Baixar a planilha de várias empresas</button>
         <button class="btn menta" onclick="$('lt-varias-arq').click()">📤 Subir a planilha de várias empresas</button><input type="file" id="lt-varias-arq" accept=".xlsx,.csv,.txt" style="display:none">
         <button class="btn" onclick="lerVarias(null, $('lt-varias-txt').value)">Ler o texto colado</button></div>
-      <textarea id="lt-varias-txt" class="sens" rows="3" placeholder="Empresa	CPF/CNPJ	Valor	Serviço&#10;11.222.333/0001-81	111.444.777-35	250,00	17.19.01"></textarea></div>
+      <textarea id="lt-varias-txt" class="sens" rows="3" placeholder="Empresa	CPF/CNPJ	Valor	Serviço&#10;12.345.678/0001-00	123.456.789-00	250,00	17.19.01"></textarea></div>
     <div id="lt-ab-montar" style="display:none;margin-top:12px">
       <p class="small">Uma nota por linha. Endereço (<b>CEP, número, complemento</b>) é <b>opcional</b>, também para CPF; se puser o CEP, ponha o número. Serviço em branco: o Espartano pergunta se usa o da empresa ou indica outro. Pode colar do Excel aqui dentro (Ctrl+V numa célula espalha as colunas).</p>
       <div class="grade-box"><table class="lt-grade"><colgroup id="mt-cols"></colgroup><thead><tr id="mt-cab"></tr></thead><tbody id="mt-corpo"></tbody></table></div>
       <div class="acoes"><button class="btn" onclick="linhaMontar(5)">➕ 5 linhas</button><button class="btn" onclick="limparMontar()">Limpar</button><div class="espaco"></div><button class="btn menta" onclick="lerMontar()">Montar a lista com esta tabela</button></div></div>
     <div id="lt-ab-texto">
     <div class="como-texto"><b>Como escrever o texto</b> (o Espartano entende mesmo bagunçado, mas assim sai certo de primeira):
-      <ul><li><b>Uma nota por linha</b>: CPF/CNPJ do tomador e valor. Com ou sem pontos (11222333000181 ou 11.222.333/0001-81; 1500 ou 1.500,00).</li>
-        <li>Endereço é <b>opcional</b> (também para CPF). Se quiser, escreva "CEP 79002-170 nº 15".</li>
+      <ul><li><b>Uma nota por linha</b>: CPF/CNPJ do tomador e valor. Com ou sem pontos (12345678000100 ou 12.345.678/0001-00; 1500 ou 1.500,00).</li>
+        <li>Endereço é <b>opcional</b> (também para CPF). Se quiser, escreva "CEP 79000-000 nº 15".</li>
         <li>Opcional na mesma linha: nome, e-mail, serviço ("serviço 14.01"), observação, forma de faturamento, data (dd/mm/aaaa).</li>
         <li>Colou tudo numa linha só ou veio do WhatsApp/e-mail? Pode colar assim: o Espartano separa as notas e mostra o que entendeu para você confirmar ou arrumar na tabela.</li></ul>
       <div class="acoes" style="margin-top:6px"><span class="small">Exemplos (dados inventados):</span>
         <button class="btn peq" onclick="exemploTexto(1)">Uma por linha</button><button class="btn peq" onclick="exemploTexto(2)">Do Excel (com colunas)</button><button class="btn peq" onclick="exemploTexto(3)">Tudo numa linha</button></div></div>
     <label style="margin-top:12px">Cole aqui a lista (do Excel, de um TXT, de um e-mail ou do WhatsApp). Com cabeçalho (CNPJ, CPF, Valor, E-mail…) ou sem, em qualquer ordem.</label>
-    <textarea id="lt-texto" class="sens" rows="5" placeholder="CNPJ/CPF	Valor	E-mail&#10;11.222.333/0001-81	1.500,00	financeiro@exemplo.com&#10;111.444.777-35	250,00	pessoa@exemplo.com	CEP 79002-170	nº 15"></textarea>
+    <textarea id="lt-texto" class="sens" rows="5" placeholder="CNPJ/CPF	Valor	E-mail&#10;12.345.678/0001-00	1.500,00	financeiro@example.com&#10;123.456.789-00	250,00	pessoa@example.com	CEP 79000-000	nº 15"></textarea>
     <div class="acoes"><button class="btn menta" onclick="lerLote()">Montar a lista</button><span class="small">Colunas: CPF/CNPJ (ou deixe sem, para tomador não identificado) · valor* · código do serviço (ex.: 14.01 ou 1401) · alíquota · observação · e-mail · CEP, número e complemento (opcionais).</span></div></div>
   </section>
   <section class="card ac-mint" id="lt-varias-res" style="margin-top:10px;display:none"></section>
@@ -1960,9 +1960,9 @@ function editarComoTabela() { if (!LOTE) return;
     servico: (l.sugestoes || []).includes('servico') && !LOTE.serv_decidido ? '' : (l.servico || ''), observacao: l.observacao || '', faturamento: l.faturamento || '', email: l.email || '',
     cep: l.cep || '', numero: l.numero || '', complemento: l.complemento || '', nbs: l.nbs || '', complementar: l.complementar || ''}));
   abaLote('montar'); $('lt-ab-montar').scrollIntoView({behavior:'smooth'}); toast('As notas foram para a tabela: arrume o que precisar e clique em "Montar a lista com esta tabela".'); }
-function exemploTexto(n) { $('lt-texto').value = {1:'11.222.333/0001-81  1.500,00  financeiro@exemplo.com\n111.444.777-35  250,00  CEP 79002-170  nº 15\nEmpresa Exemplo 44.555.666/0001-81 R$ 800 serviço 14.01 obs: contrato 12',
-  2:'CPF/CNPJ\tValor\tE-mail\tCEP\tNúmero\n11.222.333/0001-81\t1.500,00\tfinanceiro@exemplo.com\t\t\n111.444.777-35\t250,00\t\t79002-170\t15',
-  3:'Empresa Exemplo 11.222.333/0001-81 1.500,00, Pessoa Exemplo 111.444.777-35 250,00 CEP 79002-170 nº 15, Outra Empresa 44.555.666/0001-81 R$ 800'}[n]; toast('Exemplo colado (dados inventados). Clique em Montar a lista.'); }
+function exemploTexto(n) { $('lt-texto').value = {1:'12.345.678/0001-00  1.500,00  financeiro@example.com\n123.456.789-00  250,00  CEP 79000-000  nº 15\nEmpresa Fictícia 98.765.432/0001-00 R$ 800 serviço 14.01 obs: contrato 12',
+  2:'CPF/CNPJ\tValor\tE-mail\tCEP\tNúmero\n12.345.678/0001-00\t1.500,00\tfinanceiro@example.com\t\t\n123.456.789-00\t250,00\t\t79000-000\t15',
+  3:'Empresa Fictícia 12.345.678/0001-00 1.500,00, Pessoa Fictícia 123.456.789-00 250,00 CEP 79000-000 nº 15, Outra Empresa 98.765.432/0001-00 R$ 800'}[n]; toast('Exemplo colado: dados inventados, com CPF/CNPJ que não existem (as linhas ficam com erro de propósito). Clique em Montar a lista.'); }
 // empresa da tela de planilha: a do topo, ou outra escolhida em "Importe uma planilha de outra empresa" (não troca o login)
 let LTEMP = '';
 const LT = () => (LTEMP && S.empresas[LTEMP]) ? LTEMP : SEL;
@@ -2071,8 +2071,12 @@ function codOk(c) { const p = String(c || '').trim(); if (!p || /[^\d.\-\s]/.tes
   return !!mx && +d.slice(2, 4) >= 1 && +d.slice(2, 4) <= mx; }
 function aliqOk(a) { const t = String(a || '').trim(); if (!t) return true; let v = parseFloat(t.replace('%', '').replace(/\s/g, '').replace(',', '.'));
   if (!isFinite(v) || /[^\d.,%\s]/.test(t)) return false; if (v > 0 && v < 1 && !t.includes('%')) v *= 100; return v > 0 && v <= 33; }
+// 1.10.8: CPF/CNPJ dos exemplos da tela (dígito errado de propósito; não são de ninguém)
+const DOCS_EXEMPLO = new Set(['12345678000100', '98765432000100', '12345678900']);
+const EXEMPLO_DOC = 'documento de EXEMPLO (inventado): troque pelo CPF/CNPJ do seu cliente';
 function revLinha(l) { const p = [], d = docLimpo(l.tomador), st = l.sem_tomador == 'sim';
   if (!st) { if (!String(l.tomador || '').trim() || l.tomador == 'sem CPF/CNPJ') { p.push(SD_LOTE); l.sem_doc = true; l.tipo = 'sem CPF/CNPJ'; }
+    else if (DOCS_EXEMPLO.has(String(l.tomador).replace(/\D/g, ''))) { p.push(EXEMPLO_DOC); l.tipo = '?'; }
     else if (!d) { p.push('CPF/CNPJ inválido (confira os dígitos)'); l.tipo = '?'; } else { l.sem_doc = false; l.tipo = d.length == 11 ? 'CPF' : 'CNPJ'; } }
   if (!(valorLote(l.valor) > 0)) p.push('valor faltando ou inválido');
   if (!String(l.servico || '').trim()) p.push('falta o código do serviço'); else if (!codOk(l.servico)) p.push('código do serviço inválido');
@@ -2299,7 +2303,7 @@ function fecharAjuda() { $('ajuda').classList.remove('on'); if (!$('menu').class
    Tudo com dados INVENTADOS. Nada é gravado (a api() recusa gravações enquanto TOUR existe), nada é emitido,
    nenhum botão de Salvar/Emitir/Autorizar/Cancelar é clicado de verdade: o mouse só aponta. Ao sair, a tela volta como estava. */
 var TOUR = null;
-const DEMO = {cnpj:'11.222.333/0001-81', razao:'EMPRESA EXEMPLO DE DEMONSTRAÇÃO LTDA', fantasia:'Exemplo Demo', tomador:'44.555.666/0001-81'};
+const DEMO = {cnpj:'12.345.678/0001-00', razao:'EMPRESA FICTÍCIA DE DEMONSTRAÇÃO', fantasia:'Fictícia Demo', tomador:'98.765.432/0001-00'};
 const T_MENU = it => [{el:'#b-menu', txt:'Abra o <b>menu ☰</b>, no canto de cima.', clica:() => menu(true)},
   {el:`#menu .item[data-p="${it}"]`, txt:'Clique em <b>' + ((document.querySelector(`#menu .item[data-p="${it}"]`) || {}).textContent || '').trim() + '</b>.', clica:() => ir(it)}];
 const TOURS = {
@@ -2365,7 +2369,7 @@ const TOURS = {
     {el:'#lt-ab-montar .btn.menta', txt:'Depois clique em <b>Montar a lista com esta tabela</b>: o Espartano mostra <b>Você está tentando emitir…</b>, pergunta o serviço que faltar e você confere antes de pôr na fila.'}]},
   sequencia: {t:'Várias empresas em sequência', p:[...T_MENU('emitir'),
     {el:'#pg-emitir .escolha', txt:'Clique em <b>Muitas notas: planilha, texto ou tabela</b>.', clica:() => ir('lote')},
-    {el:'#pg-lote .lt-emp-linha .btn', txt:'Traga as notas da empresa do topo. Para outra empresa, <b>📥 Importe uma planilha de outra empresa</b>: escolha a empresa e traga a planilha, o texto ou a tabela dela. O login do portal não muda.', clica:() => { $('seq-card').style.display = ''; $('seq-lista').innerHTML = '<tr><td><label class="chk-linha"><input type="checkbox" checked> EMPRESA EXEMPLO LTDA</label></td><td data-l="Notas prontas">3</td><td data-l="Valor">R$ 450,00</td><td data-l="Conferência">✅ ok</td></tr><tr><td><label class="chk-linha"><input type="checkbox" checked> OUTRA EXEMPLO ME</label></td><td data-l="Notas prontas">2</td><td data-l="Valor">R$ 300,00</td><td data-l="Conferência">✅ ok</td></tr>'; $('seq-msg').textContent = ''; }},
+    {el:'#pg-lote .lt-emp-linha .btn', txt:'Traga as notas da empresa do topo. Para outra empresa, <b>📥 Importe uma planilha de outra empresa</b>: escolha a empresa e traga a planilha, o texto ou a tabela dela. O login do portal não muda.', clica:() => { $('seq-card').style.display = ''; $('seq-lista').innerHTML = '<tr><td><label class="chk-linha"><input type="checkbox" checked> EMPRESA FICTÍCIA DE DEMONSTRAÇÃO</label></td><td data-l="Notas prontas">3</td><td data-l="Valor">R$ 450,00</td><td data-l="Conferência">✅ ok</td></tr><tr><td><label class="chk-linha"><input type="checkbox" checked> OUTRA EXEMPLO ME</label></td><td data-l="Notas prontas">2</td><td data-l="Valor">R$ 300,00</td><td data-l="Conferência">✅ ok</td></tr>'; $('seq-msg').textContent = ''; }},
     {el:'#lt-ab-b-varias', txt:'Ou traga <b>tudo numa planilha só</b>: com uma coluna <b>Empresa</b> (CNPJ ou nome do cadastro), o Espartano separa por empresa e <b>recusa</b>, dizendo o porquê, a linha de empresa que ele não reconhece.', clica:() => abaLote('varias')},
     {el:'#seq-card', txt:'Aqui ficam as empresas com notas prontas (dados inventados). Marque as que entram e clique em <b>🔎 Conferir antes</b>.'},
     {el:'#seq-card .btn[onclick="rodarSeq(true)"]', txt:'Primeiro <b>🧪 Testar em sequência</b>: tudo fica em Rascunhos, nada é emitido.'},

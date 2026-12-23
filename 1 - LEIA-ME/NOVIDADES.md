@@ -2,6 +2,19 @@
 
 A versão mais nova fica no topo. Para começar, leia o [LEIA-ME](LEIA-ME.md).
 
+## Novidades da 1.10.9: correções do teste da 1.10.8
+- A assinatura agora fica mesmo fixa no rodapé do menu ☰ (na 1.10.8 a mudança não tinha entrado no pacote).
+- Os exemplos mostram "documento de EXEMPLO (inventado)" também na tela (antes aparecia "CPF/CNPJ inválido") e, em
+  Várias empresas, "é o CNPJ do EXEMPLO" em vez de "não é um CNPJ/CPF válido".
+
+## Novidades da 1.10.8: exemplos que não são de ninguém
+- Os exemplos da tela (Colar texto, Várias empresas, tutoriais) usavam CNPJ, CPF e e-mails que podiam existir. Agora
+  usam CPF/CNPJ com dígito **errado de propósito** (12.345.678/0001-00, 98.765.432/0001-00, 123.456.789-00), que não
+  existem na Receita, e e-mails em `example.com` (domínio reservado para exemplos). Ao montar a lista com o exemplo,
+  essas linhas ficam com o erro "documento de EXEMPLO (inventado)" e nunca viram nota.
+- A assinatura no menu ☰ fica sempre visível no rodapé do menu, em qualquer altura de tela.
+- O script do certificado automático sai com quebras de linha corretas no Windows.
+
 ## Novidades da 1.10.7: assinatura do autor e menos alarme do antivírus
 - **Autoria**: o Espartano agora traz a assinatura de quem o criou, **Márcio Felipe Barros Medeiros** (GitHub e
   Instagram), no código, na tela, no instalador e em todos os documentos. No menu ☰, embaixo de Treinamento e do

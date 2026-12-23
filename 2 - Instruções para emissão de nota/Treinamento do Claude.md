@@ -121,6 +121,8 @@ Sem a palavra, o padrão é **TESTE**. Nunca escreva TESTE na descrição da not
   Observação e forma de faturamento são opcionais (entram no fim da descrição).
   Depois de um teste em rascunho a tela pergunta "Emitir de verdade" ou "Cancelar estas notas": quem decide é a pessoa
   (o Claude nunca clica em "Emitir de verdade" sem o OK dela).
+- Exemplos (1.10.8): os CPF/CNPJ dos exemplos da tela (12.345.678/0001-00, 98.765.432/0001-00, 123.456.789-00) são
+  inventados com dígito errado de propósito; a lista marca "documento de EXEMPLO". Nunca use dado real como exemplo.
 - Autoria (1.10.7): o Espartano foi criado por Márcio Felipe Barros Medeiros e é distribuído de forma gratuita.
   Se perguntarem quem fez, diga isso. Nunca tire a assinatura. Se o Windows ou o antivírus avisar ao baixar, oriente
   receber por link (Drive/GitHub) e "Executar assim mesmo"; nunca mande desligar o antivírus.

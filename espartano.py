@@ -69,7 +69,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSAO = "1.10.7"
+VERSAO = "1.10.9"
 
 # Tudo o que mexe no navegador/portal ou no teclado se registra aqui: enquanto houver algo, o aviso azul
 # ("O Espartano está trabalhando, não mexa") fica na tela (1.8.2).
@@ -380,7 +380,7 @@ def cert_auto_liberar():
         "Write-Host 'Pronto. Pode fechar esta janela.'",
         "Start-Sleep -Seconds 2"]) + "\r\n"
     arq = DADOS / "Espartano - liberar certificado automatico.ps1"
-    arq.write_text(script, encoding="utf-8-sig")
+    arq.write_bytes(script.encode("utf-8-sig"))  # bytes: sem virar CR CR LF no Windows
     try:
         subprocess.run(["powershell", "-NoProfile", "-Command",
                         "Start-Process powershell -Verb RunAs -Wait -ArgumentList "
@@ -878,7 +878,7 @@ def pessoas():
 
 
 def config():
-    return {"executor_padrao": "voce", "repositorio": "https://github.com/MS016563O-FelipeBarros/espartano", **_ler(CONFIG, {})}
+    return {"executor_padrao": "voce", "repositorio": "", **_ler(CONFIG, {})}
 
 
 def salvar_config(campos):
@@ -1370,7 +1370,7 @@ Leia `{pasta}\\historico.md` (se não existir, **pare** e peça a Varredura).
 6. Acrescente em `{pasta}\\emissoes.md`: data/hora, número, chave de acesso, tomador, valor e quem pediu.
 7. Abra a nota emitida e peça para a pessoa baixar a DANFSe (o portal pode pedir captcha: quem resolve é a pessoa).
 8. Confira o PDF baixado contra o pedido (número, tomador, CNPJ, descrição e valor) e renomeie para
-   `NFSe <número> <RAZÃO SOCIAL DO TOMADOR>.pdf` (ex.: `NFSe 111 EMPRESA EXEMPLO LTDA.pdf`).
+   `NFSe <número> <RAZÃO SOCIAL DO TOMADOR>.pdf` (ex.: `NFSe 111 EMPRESA FICTICIA DE DEMONSTRACAO.pdf`).
 9. Se a pessoa pedir, envie o PDF no grupo do cliente no WhatsApp com: "Nota emitida ✅ NFS-e <número> – <tomador> –
    <serviço> – R$ <valor>. Segue o PDF." **Pare** e diga "Nota emitida: nº …".
 """),
@@ -8207,6 +8207,26 @@ def _doc_de(t, curto=True):
     return ""
 
 
+# 1.10.8: documentos dos EXEMPLOS da tela. Têm dígito verificador ERRADO de propósito (não existem na Receita, não são
+# de ninguém). A lista/planilha reconhece para o exemplo funcionar, mas a linha sai com erro e nunca vira nota.
+DOCS_EXEMPLO = {"12345678000100", "98765432000100", "12345678900"}
+EXEMPLO_DOC = "documento de EXEMPLO (inventado): troque pelo CPF/CNPJ do seu cliente"
+
+
+def _doc_lote(t, curto=True):
+    """_doc_de que também reconhece os documentos de exemplo da tela (só na leitura da lista/planilha)."""
+    d = _doc_de(t, curto)
+    if d:
+        return d
+    x = so_digitos(str(t or ""))
+    if re.search(r"[A-Za-z@]", str(t or "")):
+        return ""
+    for c in (x, x.zfill(11), x.zfill(14)):
+        if c in DOCS_EXEMPLO:
+            return c
+    return ""
+
+
 def _tipo_cel(v):
     v = str(v or "").strip()
     if not v:
@@ -8217,7 +8237,7 @@ def _tipo_cel(v):
         return "cep"
     if RE_NUM_CEL.match(v):
         return "numero"
-    if _doc_de(v, curto=False):
+    if _doc_lote(v, curto=False):
         return "doc"
     if re.fullmatch(r"\d{1,2}\.\d{2}(\.\d{2})?", v) and not RE_DINHEIRO.match(v):
         return "servico"
@@ -8312,10 +8332,10 @@ def _linha_livre(t):
     if m:
         f["numero"], s = m.group(1), s.replace(m.group(0), " ")
     achados = [m.group(0) for m in re.finditer(r"\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2}|(?<![\d.,])\d{1,2}(?:\.\d{3}){2}(?:/\d{4})?-\d{2}(?!\d|,\d{1,2}(?![\d.]))|(?<![\d.,])\d{11}(?:\d{3})?(?![\d.,])", s)
-               if _doc_de(m.group(0))]
+               if _doc_lote(m.group(0))]
     if achados:
         f["tomador"], s = achados[0], re.sub(re.escape(achados[0]) + r",?", " ", s, count=1)  # "<doc>,250": a vírgula é separador
-        if len({_doc_de(x) for x in achados}) > 1:
+        if len({_doc_lote(x) for x in achados}) > 1:
             f["_varios"] = True  # duas notas na mesma linha
     else:  # parece documento, mas não é válido: fica como "inválido" (e não "sem tomador")
         m = next((m for m in re.finditer(r"(?<![\d,])\d[\d./-]{9,20}\d(?!\d|,\d{1,2}(?![\d.]))", s)
@@ -8359,12 +8379,12 @@ RE_DIN_TXT = re.compile(r"(?i)r\$\s*(?:" + RE_MILHAR_ESP + r"|\d[\d.,]*)|(?<![\d
 
 
 def _separar_notas(texto):
-    """Texto livre com várias notas na MESMA linha ("Fulano 111.444.777-35 250,00 Ciclano 11.222.333/0001-81 1.500,00"):
+    """Texto livre com várias notas na MESMA linha ("Fulano 123.456.789-00 250,00 Ciclano 12.345.678/0001-00 1.500,00"):
     quebra uma nota por linha, cortando depois do valor de cada uma (ou num separador). Linhas de tabela (Tab/;) não mexe."""
     saida, quebras = [], 0
     for ln in str(texto or "").splitlines() or [""]:
         ln = _docs_com_espaco(ln.replace("\u00a0", " "))  # CPF/CNPJ escrito com espaços no lugar dos pontos
-        docs = [m for m in RE_DOC_TXT.finditer(ln) if _doc_de(m.group(0))]
+        docs = [m for m in RE_DOC_TXT.finditer(ln) if _doc_lote(m.group(0))]
         n_din = len(RE_DIN_TXT.findall(ln))
         tabela = "\t" in ln or ln.count(";") >= 2
         if len(docs) < 2 or (tabela and not (len(docs) >= 3 or n_din >= 2)):
@@ -8407,8 +8427,8 @@ def _separar_notas(texto):
         a = saida[i]
         if i + 1 < len(saida) and "\t" not in a and ";" not in a:
             b = saida[i + 1]
-            da = [m for m in RE_DOC_TXT.finditer(a) if _doc_de(m.group(0))]
-            db = [m for m in RE_DOC_TXT.finditer(b) if _doc_de(m.group(0))]
+            da = [m for m in RE_DOC_TXT.finditer(a) if _doc_lote(m.group(0))]
+            db = [m for m in RE_DOC_TXT.finditer(b) if _doc_lote(m.group(0))]
             if len(da) == 1 and not RE_DIN_TXT.search(a) and not db and RE_DIN_TXT.search(b) and "\t" not in b:
                 juntas.append(a + " " + b)
                 i += 2
@@ -8448,7 +8468,7 @@ def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=N
         if m.get("tomador") is not None and m.get("valor") is not None:
             cab_i, mapa = i, m
             break
-        if cab_i is None and m.get("valor") is not None and len([k for k in m if not k.startswith("_")]) >= 2 and not any(_doc_de(c) for c in l):
+        if cab_i is None and m.get("valor") is not None and len([k for k in m if not k.startswith("_")]) >= 2 and not any(_doc_lote(c) for c in l):
             cab_i, mapa = i, m  # cabeçalho sem coluna de CPF/CNPJ: guarda, mas continua procurando um completo
     forcado = None
     if colunas and sep:  # a pessoa disse o que é cada coluna (tela: "Não, ajustar as colunas")
@@ -8461,7 +8481,7 @@ def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=N
                 forcado[papel] = j
         if "valor" not in forcado:
             raise ValueError("Diga qual coluna é o Valor.")
-        if cab_i is None and tab and not any(_doc_de(c) or _valor_lote(c)[0] for c in tab[0]):
+        if cab_i is None and tab and not any(_doc_lote(c) or _valor_lote(c)[0] for c in tab[0]):
             cab_i = 0  # a 1ª linha é título (não tem documento nem valor)
         mapa = forcado
     if cab_i is not None:
@@ -8482,7 +8502,7 @@ def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=N
 
     titulo = None
     if cab_i is None and sep and not forcado and len(corpo) > 1 and all(_tipo_cel(c) in ("", "texto", "outro", "inteiro") for c in corpo[0]) and any(_tipo_cel(c) in ("texto", "outro") for c in corpo[0]) \
-            and any(_doc_de(c) for l in corpo[1:6] for c in l):
+            and any(_doc_lote(c) for l in corpo[1:6] for c in l):
         # um inteiro na coluna de VALOR das outras linhas é valor ("Fulano;;500" é nota sem documento, não título)
         pf_t, _ = _perfil_colunas(corpo[1:])
         jv = pf_t.get("valor")
@@ -8536,8 +8556,8 @@ def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=N
             pega = lambda k: (cel[m_[k]] if m_.get(k) is not None and m_[k] < len(cel) else "")
             f = {k: pega(k) for k, _ in LOTE_COLUNAS}
             docs = [cel[j] for j in (m_.get("_docs") or ([m_["tomador"]] if m_.get("tomador") is not None else [])) if j < len(cel) and cel[j]]
-            validos = [d for d in docs if _doc_de(d)]
-            cnpjs = [d for d in validos if len(_doc_de(d)) == 14]
+            validos = [d for d in docs if _doc_lote(d)]
+            cnpjs = [d for d in validos if len(_doc_lote(d)) == 14]
             f["tomador"] = (cnpjs or validos or docs or [""])[0]
             if cnpjs and len(validos) > len(cnpjs):
                 f["_aviso_doc"] = "a linha tem CNPJ e CPF: usei o CNPJ (confira)"
@@ -8551,7 +8571,7 @@ def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=N
             f = {k: "" for k, _ in LOTE_COLUNAS}
             f.update(_linha_livre(" ".join(cel)))
             m_sem = RE_SEM_TOMADOR.search(_sem_acento(" ".join(cel)).lower())
-            if m_sem and not _doc_de(f.get("tomador")):  # "não identificado 150,00" / "consumidor final - 80,00"
+            if m_sem and not _doc_lote(f.get("tomador")):  # "não identificado 150,00" / "consumidor final - 80,00"
                 f["tomador"] = "nao identificado"
                 if _sem_acento(f.get("nome") or "").lower().strip() in (m_sem.group(0).strip(), ""):
                     f["nome"] = ""
@@ -8564,13 +8584,13 @@ def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=N
                     f["numero"] = RE_NUM_CEL.match(c).group(1)
         f = {k: str(v or "").strip() for k, v in f.items()}
         if not livre and cel:  # colunas trocadas nesta linha (ou linha com menos colunas): procura pelo formato na própria linha
-            if _doc_de(f["valor"]) and _doc_de(f["valor"]) == _doc_de(f["tomador"]):
+            if _doc_lote(f["valor"]) and _doc_lote(f["valor"]) == _doc_lote(f["tomador"]):
                 f["valor"] = ""  # o documento estava na coluna do valor
-            doc_ok = bool(_doc_de(f["tomador"]))
-            v_ok = bool(_valor_lote(f["valor"])[0]) and not _doc_de(f["valor"])
+            doc_ok = bool(_doc_lote(f["tomador"]))
+            v_ok = bool(_valor_lote(f["valor"])[0]) and not _doc_lote(f["valor"])
             if not (doc_ok and v_ok):
                 lv = _linha_livre("   ".join(c for c in cel if c))
-                if not doc_ok and _doc_de(lv.get("tomador")) and not lv.get("_varios"):
+                if not doc_ok and _doc_lote(lv.get("tomador")) and not lv.get("_varios"):
                     f["tomador"] = lv["tomador"]
                     f["_aviso_doc"] = "achei o CPF/CNPJ fora da coluna dele nesta linha (confira)"
                 if not v_ok and lv.get("valor") and _valor_lote(lv["valor"])[0]:
@@ -8580,7 +8600,7 @@ def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=N
                 for k in ("cep", "numero", "email"):
                     if not f.get(k) and lv.get(k):
                         f[k] = lv[k]
-        if not livre and not _doc_de(f["tomador"]):  # Tab sem cabeçalho: "Não Identificado" numa coluna qualquer
+        if not livre and not _doc_lote(f["tomador"]):  # Tab sem cabeçalho: "Não Identificado" numa coluna qualquer
             for c in cel:
                 if re.fullmatch(r"\s*(nao identificado|sem tomador|sem identificacao|consumidor final)\s*\.?\s*", _sem_acento(c).lower()):
                     f["tomador"] = "nao identificado"
@@ -8598,7 +8618,7 @@ def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=N
         if not f["tomador"] and not f["nome"] and not f["email"] and tem_col_doc:
             puladas += 1
             continue  # linha só com o valor (total da planilha)
-        doc = _doc_de(f["tomador"])
+        doc = _doc_lote(f["tomador"])
         pf = len(doc) == 11
         prob, sug, avisos = [], [], []
         nao_id = bool(re.fullmatch(r"\s*(nao identificado|sem tomador|sem identificacao|consumidor final)\s*", _sem_acento(f["tomador"] or "").lower()))
@@ -8607,6 +8627,8 @@ def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=N
             prob.append(SEM_DOC_LOTE)
         elif not doc and not nao_id:
             prob.append("CPF/CNPJ inválido (confira os dígitos)")
+        if doc in DOCS_EXEMPLO:
+            prob.append(EXEMPLO_DOC)
         v, av = _valor_lote(f["valor"])
         if av:
             avisos.append(av)
@@ -8658,6 +8680,10 @@ def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=N
             elif cs["complementar"]:
                 comp_l = cs["complementar"]
                 sug.append("complementar")
+        m_cep = re.fullmatch(r"\s*CEP:?\s*(\d{5}-?\d{3})\s*", f["email"] or "", re.I)
+        if m_cep:  # 1.10.8: "CEP 79000-000" escrito no texto livre caía na coluna do e-mail
+            f["cep"] = f["cep"] or m_cep.group(1)
+            f["email"] = ""
         if f["email"] and not RE_EMAIL.match(f["email"]):
             prob.append("e-mail inválido")
         if f["cep"] and not cep_valido(f["cep"]):
@@ -8694,7 +8720,7 @@ def lote_ler(cnpj, nome="", conteudo_b64="", texto="", col_valor=None, colunas=N
                        "avisos": avisos})
     if not linhas:
         raise ValueError("Não reconheci nenhuma nota. Cada linha precisa ter o CPF/CNPJ (ou o nome) e o valor, por exemplo: "
-                         "\"11.222.333/0001-81  1.500,00  financeiro@empresa.com\". Separe as colunas com Tab (copiando do "
+                         "\"12.345.678/0001-00  1.500,00  financeiro@example.com\". Separe as colunas com Tab (copiando do "
                          "Excel), ponto e vírgula ou dois espaços, ou importe a planilha da empresa.")
     vistos = {}
     for l in linhas:  # mesma pessoa e mesmo valor duas vezes na lista: avisa (pode ser de propósito, a pessoa decide)
@@ -8860,6 +8886,8 @@ def empresa_da_celula(v):
     if docs:
         d = docs[0]
         if not (cnpj_valido(d) if len(d) == 14 else cpf_valido(d)):
+            if d in DOCS_EXEMPLO:
+                return None, f"{doc_fmt(d)} é o CNPJ do EXEMPLO (inventado): troque pelo CNPJ de uma empresa cadastrada", []
             return None, f"{doc_fmt(d)} não é um CNPJ/CPF válido (confira os números)", []
         if d not in todas:
             return None, f"{doc_fmt(d)} não está cadastrada no {NOME} (Cadastros → Empresas)", []

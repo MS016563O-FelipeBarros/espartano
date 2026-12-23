@@ -11,6 +11,9 @@ Responda em português, com frases curtas. Explique o que vai mudar antes de mud
 gratuita. Nunca tire nem mude a assinatura (`AUTORIA`, `AUTORIA_TXT`, os comentários `ESPARTANO-AUTORIA`, o
 "Desenvolvido por" da tela e os rodapés dos documentos). Arquivo novo que você criar leva a mesma assinatura.
 
+**Exemplos (regra fixa):** nunca use CNPJ, CPF, e-mail, telefone, nome ou endereço que possa existir. CPF/CNPJ de
+exemplo com dígito verificador errado (ex.: 12.345.678/0001-00, 123.456.789-00) e e-mail em `example.com`.
+
 ## 1. Antes de mexer
 1. Leia, nesta ordem: `README.md`, `1 - LEIA-ME/NOVIDADES.md` (o que já existe), `1 - LEIA-ME/SEGURANCA.md` e
    `4 - Skills/Claude/espartano/SKILL.md` (como o Espartano é usado).
