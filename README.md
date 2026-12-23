@@ -14,16 +14,28 @@ Acessório de **login no Emissor Nacional de NFS-e** ([nfse.gov.br](https://www.
 - **Assinatura do autor** no programa, na tela, no instalador e em todos os documentos.
 - **Menos alarme do antivírus:** o passo que pede administrador agora usa um script visível e comentado, que diz o que faz e é apagado no fim.
 
-**Desde a versão anterior do GitHub (1.7.3)**
-- **Muitas notas de uma vez:** por planilha (a modelo ou a sua), texto colado ou tabela na tela. O Espartano mostra o que entendeu, você confere e ele emite uma nota de cada vez.
-- **Várias empresas em sequência:** uma planilha por empresa ou tudo numa planilha só, com a coluna Empresa. Quem emite é reconhecido só pelo CNPJ ou pelo nome exato.
-- **IBS/CBS de 2027:** card próprio em Modelos de emissão, conferência de cClassTrib e indicador da operação, e tabelas oficiais (Anexo VIII).
-- **Consulta CNAE e NBS indicado:** códigos de serviço de cada CNAE e os NBS que combinam, pela tabela oficial LC 116 x NBS.
-- **Padrão do contador:** modelos de emissão com observações prontas, e a alíquota do Simples puxada do fechamento.
-- **Procurações no certificado:** liga ao certificado do escritório as empresas que ele representa.
-- **Baixar notas** de qualquer empresa, em XML, PDF ou os dois, com relatório em planilha.
-- **Endereço do tomador opcional:** nota para CPF sem CEP e número.
-- **Correções** de todos os testes feitos no computador.
+**Tudo o que há de novo desde a versão anterior do GitHub (1.7.3)**
+- Janelinha de aviso quando uma nota sair.
+- Muitas notas por planilha, texto colado ou lista, com anti-duplicada e tomador CPF (CEP e número).
+- Aviso azul sempre visível quando algo mexe na tela, com selo lateral.
+- Resumo "Você está tentando emitir…" e ajuste das colunas lidas.
+- Depois do teste em rascunho: "Emitir de verdade" ou "Cancelar estas notas".
+- Complementar municipal com a lista do portal.
+- Menu "Emitir nota", tabela tipo Excel (com colar do Excel) e texto bagunçado separado em notas.
+- Ajuda por temas e layout ajustado para a tela dividida.
+- Procurações no certificado e Consulta CNAE.
+- NBS indicado pelo serviço e aviso "fora do padrão" lado a lado.
+- Padrão do contador em .md (exportar e importar) e fechamento do Simples por PDF (alíquota do mês).
+- Lembrete de início do mês e observações prontas por empresa.
+- Modelos de emissão em Cadastros e tabela casada (serviço puxa NBS, complementar e alíquota).
+- Aviso de responsabilidade antes de emitir.
+- Atualização que nunca apaga dados e exportar/importar parâmetros.
+- Baixar notas por empresa (XML, PDF ou os dois, com planilha).
+- Várias empresas em sequência, com um relatório só no fim.
+- IBS/CBS de 2027 (ficha, modelos, robô) e retenções e descontos.
+- Planilha única com várias empresas: só aceita a empresa pelo CNPJ ou pelo nome exato.
+- Privacidade: o pacote de parâmetros não leva procurador, e-mail, telefone nem CPF.
+- Correções do portal: lista do IBS que carregava, líquido com retenção e conferência da revisão pelo rótulo.
 
 O detalhe de cada versão está em [1 - LEIA-ME/NOVIDADES.md](<1 - LEIA-ME/NOVIDADES.md>).
 
